@@ -20,7 +20,7 @@
 #  
 #
 
-from math import sin, cos, tan, atan, asin, log, sqrt, pi, inf
+from math import sin, cos, tan, atan, atan2, asin, log, sqrt, pi, inf
 import warnings
 
 import numpy as np
@@ -763,17 +763,19 @@ class DiscreteElementPlate(DiscreteElement):
         
     def pot_coeff(self, loc, mirror=False):
         a = self.radius
+        normal = self.normal
         if mirror == False:
             d = loc - self.loc
         else:
             mirror_loc = np.copy(self.loc)
             mirror_loc[2] = -mirror_loc[2]
+            normal = normal * np.array([1, 1, -1])
             d = loc - mirror_loc
-        z = norm(self.normal * d)
-        r = norm(d - (self.normal * d))
+        z = abs(np.dot(normal, d))
+        r = norm(d - normal * np.dot(normal, d))
         A = r**2 + z**2 - a**2
-        alpha = sqrt((A + sqrt(A**2 + 4 * a**2 * z**2))/2)
-        coeff = self.rho/(4*pi*a)*atan(a/alpha)
+        alpha = sqrt(max((A + sqrt(A**2 + 4 * a**2 * z**2))/2, 0))
+        coeff = self.rho/(4*pi*a)*atan2(a, alpha)
         return coeff
 
 
@@ -1152,19 +1154,21 @@ class Network:
             DD = LOC - loc  # Distance from current point to remote point
             DDm = LOC - loc_m  # Distance from mirror point to remote point
             
-            # Get cylindrical coordinates
-            Z = norm(N * DD, axis=1)
-            R = norm(DD - (N * DD), axis=1)
-            Zm = norm(N * DDm, axis=1)
-            Rm = norm(DDm - (N * DDm), axis=1)
+            # Get cylindrical coordinates: along the normal and in the plane.
+            # The image has the mirrored normal.
+            Nm = N * np.array([1, 1, -1])
+            Z = np.sum(N * DD, axis=1)
+            R = norm(DD - Z[:, np.newaxis] * N, axis=1)
+            Zm = np.sum(Nm * DDm, axis=1)
+            Rm = norm(DDm - Zm[:, np.newaxis] * Nm, axis=1)
             
             # Get coefficiencts
             A_ = R**2 + Z**2 - a**2
-            ALPHA = np.sqrt((A_ + np.sqrt(A_**2 + 4 * a**2 * Z**2))/2)
-            COEF = self.rho/(4*pi*a)*np.arctan(a/ALPHA)
+            ALPHA = np.sqrt(np.maximum((A_ + np.sqrt(A_**2 + 4 * a**2 * Z**2))/2, 0))
+            COEF = self.rho/(4*pi*a)*np.arctan2(a, ALPHA)
             A_m = Rm**2 + Zm**2 - a**2
-            ALPHAm = np.sqrt((A_m + np.sqrt(A_m**2 + 4 * a**2 * Zm**2))/2)
-            COEFm = self.rho/(4*pi*a)*np.arctan(a/ALPHAm)
+            ALPHAm = np.sqrt(np.maximum((A_m + np.sqrt(A_m**2 + 4 * a**2 * Zm**2))/2, 0))
+            COEFm = self.rho/(4*pi*a)*np.arctan2(a, ALPHAm)
             
             # Update A1: potential at every element for the current of this one
             self.A[0:n, slno] = (COEF + COEFm)

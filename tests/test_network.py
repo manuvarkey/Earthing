@@ -63,3 +63,16 @@ def test_rows_are_the_potential_at_an_element(method):
         row = [network.discrete_elements[j].pot_coeff(loc)
                + network.discrete_elements[j].pot_coeff(loc, mirror=True) for j in others]
         assert network.A[i, others] == pytest.approx(row)
+
+
+@pytest.mark.parametrize('method', ['generate_model', 'generate_model_fast'])
+def test_turned_plate_has_the_same_resistance(method):
+    results = []
+    for angle in (0, 30, 45, 90):
+        a = np.radians(angle)
+        network = library.Network(100, 1)
+        network.add_plate([0, 0, -1.5], 1.2, 1.2, n_cap=[np.cos(a), np.sin(a), 0])
+        getattr(network, method)(.15)
+        network.solve_model()
+        results.append(network.V[0])
+    assert results == pytest.approx([results[0]]*4, rel=1e-6)
