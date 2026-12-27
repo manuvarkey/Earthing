@@ -44,3 +44,22 @@ def test_plots_still_work():
     network.plot_surface_potential()
     network.plot_geometry_3d(ground_pot=True, current_distribution=True, normal=True)
     network.mesh_voltage(library.rectangle((0, 0), 5, 5), mesh_no=4, plot=True)
+
+
+@pytest.mark.parametrize('method', ['generate_model', 'generate_model_fast'])
+def test_rows_are_the_potential_at_an_element(method):
+    """Each row times the currents is the potential at that element, which is
+    the voltage of its subnet"""
+    network = library.Network(100, 1)
+    network.add_strip([0, 0, -.5], [4, 0, -.5], .05)
+    network.add_plate([6, 0, -1.5], 1, 1)
+    getattr(network, method)(.5)
+    network.solve_model()
+    n = len(network.discrete_elements)
+    # Elements of both kinds, so of different size
+    for i in (0, n - 1):
+        others = [j for j in range(n) if j != i]
+        loc = network.discrete_elements[i].loc
+        row = [network.discrete_elements[j].pot_coeff(loc)
+               + network.discrete_elements[j].pot_coeff(loc, mirror=True) for j in others]
+        assert network.A[i, others] == pytest.approx(row)

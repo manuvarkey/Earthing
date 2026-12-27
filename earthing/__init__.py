@@ -1067,8 +1067,9 @@ class Network:
                                   +  element_cur.pot_coeff(element_cur.loc, 
                                                            mirror=True)
                 else:  # set off diag terms
-                    self.A[i,j] = element_cur.pot_coeff(element_rem.loc) \
-                                  + element_cur.pot_coeff(element_rem.loc, 
+                    # Potential at element i for the current of element j
+                    self.A[i,j] = element_rem.pot_coeff(element_cur.loc) \
+                                  + element_rem.pot_coeff(element_cur.loc, 
                                                           mirror=True)
         
         # A2 - V(n x k)
@@ -1165,8 +1166,8 @@ class Network:
             ALPHAm = np.sqrt((A_m + np.sqrt(A_m**2 + 4 * a**2 * Zm**2))/2)
             COEFm = self.rho/(4*pi*a)*np.arctan(a/ALPHAm)
             
-            # Update A1
-            self.A[slno, 0:n] = (COEF + COEFm)
+            # Update A1: potential at every element for the current of this one
+            self.A[0:n, slno] = (COEF + COEFm)
         
         # A2 - V(n x k)
         A2 = np.zeros((n, k))
