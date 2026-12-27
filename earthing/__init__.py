@@ -26,11 +26,8 @@ import warnings
 import numpy as np
 from numpy.linalg import norm, solve
 
-import matplotlib.pyplot as plt
-from matplotlib import path
-from mpl_toolkits.mplot3d import axes3d
-from matplotlib import cm
-from cycler import cycler
+# Matplotlib is imported in the plotting functions only, so the calculations
+# can be used without it.
 
 __all__ = ["Network",
            "resistance_plate", "resistance_pipe", "resistance_strip",
@@ -43,7 +40,7 @@ __all__ = ["Network",
            "surface_potential_rod", "surface_potential_grid",
            "contour_distance", "touch_limit_ts4124", "step_limit_ts4124",
            "fault_current", "max_current_density", "current_ratio",
-           "resistance_parallel", "rectangle"]
+           "resistance_parallel", "rectangle", "points_in_polygon"]
 
 # Limit visibility of modules to __all__
 def __dir__():
@@ -51,6 +48,7 @@ def __dir__():
     
 # Global variables
 def plot_cycler():
+    from cycler import cycler
     return (cycler(color=list('grcy')))
 eplot_linewidth = 3
 
@@ -657,6 +655,36 @@ def rectangle(loc, x_l, y_l):
     
     x,y = loc
     return ((x,y), (x+x_l, y), (x+x_l, y+y_l), (x, y+y_l), (x,y))
+
+def points_in_polygon(points, polygon, tol=1e-9):
+    """ Find which points are inside a polygon or on its edge
+
+        points: array (m, 2) of points
+        polygon: corner points of the polygon, closed or not
+        Returns: boolean array (m)
+    """
+    points = np.asarray(points, dtype=float)[:, :2]
+    corners = np.asarray(polygon, dtype=float)[:, :2]
+    if np.allclose(corners[0], corners[-1]):
+        corners = corners[:-1]
+    x, y = points[:, 0], points[:, 1]
+    inside = np.zeros(len(points), dtype=bool)
+    edge = np.zeros(len(points), dtype=bool)
+    for (x0, y0), (x1, y1) in zip(corners, np.roll(corners, -1, axis=0)):
+        # Points on the edge: no distance to the line, between its ends
+        dx, dy = x1 - x0, y1 - y0
+        length = np.hypot(dx, dy)
+        if length <= tol:
+            continue
+        along = ((x - x0)*dx + (y - y0)*dy)/length
+        across = ((x - x0)*dy - (y - y0)*dx)/length
+        edge |= (np.abs(across) <= tol) & (along >= -tol) & (along <= length + tol)
+        # Ray to the right: each crossing changes inside and outside
+        if y0 != y1:
+            crosses = (y0 > y) != (y1 > y)
+            inside ^= crosses & (x < x0 + (y - y0)*dx/dy)
+    return inside | edge
+
 
 ## CALCULATION ELEMENT CLASSES
 
@@ -1276,7 +1304,6 @@ class Network:
                 (location of max mesh voltage, maximum mesh voltage)
         """
         polygon_array = np.array(polygon_points)
-        polygon = path.Path(polygon_array)
         
         # Find limits of polygon and find voltages at corresponding mesh
         x0 = np.min(polygon_array[:,0])
@@ -1297,7 +1324,7 @@ class Network:
                              np.linspace(y0, y1, y_samples))
         index_array = np.hstack((xx.flatten()[:,np.newaxis], 
                                  yy.flatten()[:,np.newaxis]))
-        flags = polygon.contains_points(index_array).reshape((grid[1], grid[0]))
+        flags = points_in_polygon(index_array, polygon_array).reshape((grid[1], grid[0]))
              
         # Find mesh voltage from masked voltage
         V_masked = (self.gpr()[subnet] - V) * flags  #TODO
@@ -1333,7 +1360,6 @@ class Network:
                 (location of max step voltage, maximum step voltage)
         """
         polygon_array = np.array(polygon_points)
-        polygon = path.Path(polygon_array)
         offset = step_size  # Offset for computation 
         
         # Find limits of polygon and find voltages at corresponding mesh
@@ -1359,7 +1385,7 @@ class Network:
                              np.linspace(y0, y1, y_samples))
         index_array = np.hstack((xx.flatten()[:,np.newaxis], 
                                  yy.flatten()[:,np.newaxis]))
-        flags = polygon.contains_points(index_array).reshape((grid[1], grid[0]))
+        flags = points_in_polygon(index_array, polygon_array).reshape((grid[1], grid[0]))
         
         # Compute step voltage array in various directions
         directions = np.array([(1,0) , (0,1),
@@ -1421,6 +1447,7 @@ class Network:
         else:
             XX, YY, V = plot_data
             
+        import matplotlib.pyplot as plt
         ax = plt.figure().add_subplot()
         
         # Plot surface potential
@@ -1489,6 +1516,7 @@ class Network:
            or (normal is True)) and self.X is None:
             raise Exception('Model not solved')
             
+        import matplotlib.pyplot as plt
         ax = plt.figure().add_subplot(projection='3d')
         
         if ground:
