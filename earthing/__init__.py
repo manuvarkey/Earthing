@@ -1022,6 +1022,8 @@ class Network:
         self.A = None
         self.B = None
         self.X = None
+        self.R = None  # Resistance matrix of the subnets
+        self.I_unit = None  # Element currents for 1 A into each subnet
         self.I = None
         self.V = None
         self.XX = None
@@ -1308,16 +1310,88 @@ class Network:
     generate_model_fast = generate_model
         
     def solve_model(self):
-        """Solve system of equations"""
+        """ Solve system of equations
+        
+            The equations are solved for 1 A into each subnet in turn. The
+            equations are linear, so the result for any set of currents is the
+            sum of these results multiplied by the currents. The slow part is
+            thus done only once, see set_currents().
+        """
         
         if not self.discrete_elements:
             raise Exception('No model generated')
         
+        n = len(self.discrete_elements)
         k = len(self.elements)
         
-        self.X = solve(self.A, self.B)
-        self.I = self.X[:-k,0]
-        self.V = self.X[-k:,0]
+        # Form one B matrix column for each subnet, with a current of 1 A into
+        # that subnet and no current into the others
+        B_unit = np.zeros((n+k, k))
+        B_unit[n:(n+k), :] = np.eye(k)
+        
+        # Solve for all columns together
+        try:
+            X_unit = solve(self.A, B_unit)
+        except np.linalg.LinAlgError:
+            raise ValueError('The equations have no unique solution. Check for '
+                             'electrodes on top of each other') from None
+                             
+        # The first n rows are the element currents. The last k rows are the
+        # subnet voltages for 1 A, which are the resistances.
+        I_unit = X_unit[:n, :]
+        R = X_unit[n:, :]
+        
+        # Check the solution. For real electrodes each resistance is above 0, 
+        # and the effect of subnet 1 on subnet 2 is equal to that of 2 on 1. 
+        # The discrete elements give this only approximately, so allow 5 %.
+        size = np.sqrt(np.abs(np.outer(np.diag(R), np.diag(R))))
+        if not np.all(np.isfinite(X_unit)) or np.any(np.diag(R) <= 0) \
+           or np.any(np.abs(R - R.T) > 0.05*size):
+            raise ValueError('The solution is not physically possible. Change '
+                             'the element size or check for electrodes on top '
+                             'of each other')
+                             
+        self.I_unit = I_unit
+        self.R = (R + R.T)/2  # Remove the small difference between both sides
+        self.set_currents(self.Ig)
+        
+    def set_currents(self, Ig):
+        """ Set the current into each subnet and update the results
+            Can be called any number of times after solve_model()
+        
+            Ig: List of currents, one for each subnet (A). Use complex numbers
+                for currents with a phase angle. The voltages are then complex 
+                numbers also.
+        """
+        if self.I_unit is None:
+            raise Exception('Model not solved')
+        Ig = np.array(Ig)
+        if Ig.shape != (len(self.elements),):
+            raise ValueError('One current is required for each subnet')
+            
+        # Multiply the results for 1 A by the currents and add them up
+        self.Ig = list(Ig)
+        self.I = self.I_unit @ Ig
+        self.V = self.R @ Ig
+        self.X = np.concatenate((self.I, self.V))[:, np.newaxis]
+        
+        # Surface potentials of the earlier currents are no longer valid
+        self.XX = None
+        self.YY = None
+        self.Vg = None
+        
+    def resistance_matrix(self):
+        """ Get resistances of the subnets and between them (ohm)
+        
+            Returns: Matrix R (k x k) for k subnets
+                R[i,i]: Resistance of subnet i to remote earth
+                R[i,j]: Voltage of subnet i when 1 A flows into subnet j. This
+                        is the transfer resistance.
+        """
+        if self.R is None:
+            raise Exception('Model not solved')
+            
+        return np.copy(self.R)
     
     def get_resistance(self):
         """Get overall resistance of grid"""

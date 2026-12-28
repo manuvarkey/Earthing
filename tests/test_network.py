@@ -175,3 +175,39 @@ def test_networks_that_touch_are_an_error():
     with pytest.raises(library.ElectrodesTouchError) as info:
         network.generate_model_fast(.25)
     assert info.value.ids == ('mesh', 'rod')
+
+
+def _two_networks():
+    network = library.Network(100, 1)
+    network.add_mesh([0, 0, -.5], 10, 10, 3, 3, .05, id='mesh')
+    network.add_subnet(0)
+    network.add_rod([15, 5, -.5], .008, 3, size=.1, id='rod')
+    network.generate_model_fast(.25)
+    network.solve_model()
+    return network
+
+
+def test_resistance_matrix_and_superposition():
+    network = _two_networks()
+    r = network.resistance_matrix()
+    assert r == pytest.approx(r.T)
+    # A rod with no net current changes little: its resistance is that of the rod alone
+    alone = _solved(lambda n: n.add_rod([15, 5, -.5], .008, 3), .1).V[0]
+    assert r[1, 1] == pytest.approx(alone, rel=.02)
+    # Any currents: the matrix gives what a solve with these currents gives
+    network.set_currents([100, -30])
+    direct = library.Network(100, 100)
+    direct.elements, direct.Ig = network.elements, [100, -30]
+    direct.generate_model_fast(.25)
+    direct.solve_model()
+    assert network.V == pytest.approx(direct.V)
+    # Phasors
+    network.set_currents([100j, -30j])
+    assert np.abs(network.V) == pytest.approx(np.abs(direct.V))
+
+
+def test_not_physical_solution_is_an_error():
+    network = _solved(lambda n: n.add_strip([0, 0, -.5], [5, 0, -.5], .05), .5)
+    network.A[:-1, :-1] *= -1
+    with pytest.raises(ValueError):
+        network.solve_model()
