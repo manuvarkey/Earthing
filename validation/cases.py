@@ -39,7 +39,7 @@ from dataclasses import dataclass
 from math import asin, log, pi, sqrt
 from typing import Callable, List, Optional
 
-os.environ.setdefault("MPLBACKEND", "Agg")  # the package imports pyplot
+os.environ.setdefault("MPLBACKEND", "Agg")
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO_ROOT not in sys.path:
@@ -66,6 +66,7 @@ DELTA_ROD = 0.1
 # Finer rod discretisation (about 3 rod diameters, the minimum-error step) for
 # cases that test other solver features against closed-form references.
 DELTA_ROD_FINE = 0.05
+DELTA_LINES = 0.5  # line sources (lines=True)
 
 # Tolerances
 RTOL_ROUNDING = 0.01      # published values rounded to 3-4 significant figures
@@ -128,7 +129,6 @@ class Result:
 def evaluate(case: Case) -> Result:
     try:
         with warnings.catch_warnings():
-            # generate_model_fast divides by zero on purpose (arctan(inf))
             warnings.simplefilter("ignore", RuntimeWarning)
             value = float(case.compute())
     except Exception as exc:  # report, don't abort the whole run
@@ -859,13 +859,10 @@ def _ts4124_cases() -> List[Case]:
 # ---------------------------------------------------------------------------
 
 @functools.lru_cache(maxsize=None)
-def _rod_network(delta, fast=True):
+def _rod_network(delta, lines=False):
     n = e.Network(75, 1000)
     n.add_rod([0, 0, 0], 0.008, 3.6)
-    if fast:
-        n.generate_model_fast(delta)
-    else:
-        n.generate_model(delta)
+    n.generate_model(delta, lines=lines)
     n.solve_model()
     return n
 
@@ -874,7 +871,7 @@ def _rod_network(delta, fast=True):
 def _rod_network_i200():
     n = e.Network(75, 200)
     n.add_rod([0, 0, 0], 0.008, 3.6)
-    n.generate_model_fast(DELTA_ROD_FINE)
+    n.generate_model(DELTA_ROD_FINE)
     n.solve_model()
     return n
 
@@ -885,7 +882,7 @@ def _two_subnet_network():
     n.add_rod([0, 0, 0], 0.008, 3.6)
     n.add_subnet(0)
     n.add_rod([20, 0, 0], 0.008, 3.6)
-    n.generate_model_fast(DELTA_ROD_FINE)
+    n.generate_model(DELTA_ROD_FINE)
     n.solve_model()
     return n
 
@@ -894,16 +891,16 @@ def _two_subnet_network():
 def _plate_network(delta):
     n = e.Network(100, 1000)
     n.add_plate([0, 0, -0.5], 1, 1, n_cap=[0, 0, 1], h_cap=[1, 0, 0])
-    n.generate_model_fast(delta)
+    n.generate_model(delta)
     n.solve_model()
     return n
 
 
 @functools.lru_cache(maxsize=None)
-def _strip_network(delta):
+def _strip_network(delta, lines=False):
     n = e.Network(100, 1000)
     n.add_strip([0, 0, -0.5], [20, 0, -0.5], 0.025)
-    n.generate_model_fast(delta)
+    n.generate_model(delta, lines=lines)
     n.solve_model()
     return n
 
@@ -921,7 +918,7 @@ IEEE_ROD_RADIUS = 0.008
 
 
 @functools.lru_cache(maxsize=None)
-def _ieee_grid_network(with_rods, strip_w=IEEE_STRIP_W, delta=DELTA):
+def _ieee_grid_network(with_rods, strip_w=IEEE_STRIP_W, delta=DELTA, lines=False):
     """IEEE 80 Annex B Example 1 / 2 geometry: 70 m x 70 m, 11 x 11
     conductors at 0.5 m depth; optionally 20 rods of 7.5 m on a 14 m pitch
     around the perimeter as in Figure B.2."""
@@ -934,7 +931,7 @@ def _ieee_grid_network(with_rods, strip_w=IEEE_STRIP_W, delta=DELTA):
         for i in range(1, 5):
             n.add_rod([0, i * 14, -0.5], IEEE_ROD_RADIUS, 7.5)
             n.add_rod([70, i * 14, -0.5], IEEE_ROD_RADIUS, 7.5)
-    n.generate_model_fast(delta)
+    n.generate_model(delta, lines=lines)
     n.solve_model()
     return n
 
@@ -950,12 +947,12 @@ IEEE_B3_RODS = [(x, y) for y, xs in (
 
 
 @functools.lru_cache(maxsize=None)
-def _ieee_b3_network(delta=DELTA):
+def _ieee_b3_network(delta=DELTA, lines=False):
     n = e.Network(400, 1908)
     n.add_mesh([0, 0, -0.5], 84, 63, 10, 13, IEEE_STRIP_W)
     for x, y in IEEE_B3_RODS:
         n.add_rod([x, y, -0.5], IEEE_ROD_RADIUS, 10)
-    n.generate_model_fast(delta)
+    n.generate_model(delta, lines=lines)
     n.solve_model()
     return n
 
@@ -971,7 +968,7 @@ IEEE_B4_CORNERS = ((0, 0), (70, 0), (70, 35), (35, 105), (0, 105))
 
 
 @functools.lru_cache(maxsize=None)
-def _ieee_l_grid_network(delta=DELTA):
+def _ieee_l_grid_network(delta=DELTA, lines=False):
     z = -0.5
     n = e.Network(400, 1908)
     for x in range(0, 36, 7):
@@ -984,7 +981,7 @@ def _ieee_l_grid_network(delta=DELTA):
         n.add_strip([0, y, z], [35, y, z], IEEE_STRIP_W)
     for x, y in IEEE_B4_RODS:
         n.add_rod([x, y, z], IEEE_ROD_RADIUS, 7.5)
-    n.generate_model_fast(delta)
+    n.generate_model(delta, lines=lines)
     n.solve_model()
     return n
 
@@ -1169,25 +1166,6 @@ def _numerical_cases() -> List[Case]:
             (lambda net=net, corners=corners: _bisector_step(net(), corners)),
             ref, "V", rtol=RTOL_NUM_VOLTAGE, kind=NUMERICAL, note=ieee_def))
 
-    # generate_model (non-fast path) must agree with generate_model_fast.
-    cases.append(Case(
-        "NUM-generate_model-rod", S34, "B.1.2 Formula R1 / 6.1.1",
-        "Network.generate_model: single rod 3.6 m, 16 mm, rho = 75",
-        "Network.generate_model",
-        lambda: _rod_network(DELTA_ROD, fast=False).get_resistance()[0],
-        s34_r1_rod(75, 3.6, 0.016), "ohm",
-        rtol=RTOL_NUM_RESISTANCE, kind=NUMERICAL,
-        note="Discretisation {} m.".format(DELTA_ROD)))
-    cases.append(Case(
-        "NUM-generate_model-vs-fast", S34, "-",
-        "Network.generate_model / generate_model_fast resistance ratio (single rod)",
-        "Network.generate_model",
-        lambda: (_rod_network(DELTA_ROD, fast=False).get_resistance()[0]
-                 / _rod_network(DELTA_ROD).get_resistance()[0]),
-        1.0, "-",
-        rtol=1e-3, kind=NUMERICAL,
-        note="Both paths use the same disc elements; results are rounded to 1 mohm."))
-
     # get_point_potential against S34 Formula P6.2 (surface potential near a
     # rod, uniform current density). 3.6 m rod, rho = 75, I = 200 A.
     for x, tol in ((1, RTOL_NUM_VOLTAGE), (9, RTOL_NUM_RESISTANCE), (50, RTOL_NUM_RESISTANCE)):
@@ -1254,6 +1232,95 @@ def _numerical_cases() -> List[Case]:
         ieee142_dwight_plate(100, sqrt(1 / pi), 0.5), "ohm",
         rtol=RTOL_NUM_RESISTANCE, kind=NUMERICAL,
         note="Square plate compared with a round plate of equal area. " + delta_note))
+
+    # Strips and rods as line sources (lines=True). Unlike with discs the
+    # result settles as the elements get smaller, so the same rod and strip
+    # are checked over a wide range of element sizes.
+    line_note = "Line sources, element size {} m."
+    for delta in (0.5, 0.1, 0.025):
+        cases.append(Case(
+            "NUM-lines-rod-d{}".format(delta), S34, "B.1.2 Formula R1 / 6.1.1",
+            "Network, line sources: single rod 3.6 m, 16 mm, rho = 75",
+            "Network.generate_model",
+            (lambda delta=delta: _rod_network(delta, lines=True).get_resistance()[0]),
+            s34_r1_rod(75, 3.6, 0.016), "ohm",
+            rtol=RTOL_NUM_RESISTANCE, kind=NUMERICAL, note=line_note.format(delta)))
+    for delta in (1.0, 0.1):
+        cases.append(Case(
+            "NUM-lines-strip-d{}".format(delta), IEEE142, "Table 4-5, buried horizontal strip",
+            "Network, line sources: 20 m x 25 mm tape at 0.5 m, rho = 100",
+            "Network.generate_model",
+            (lambda delta=delta: _strip_network(delta, lines=True).get_resistance()[0]),
+            ieee142_dwight_strip(100, 20, 0.025, 0.0, 0.5), "ohm",
+            rtol=RTOL_NUM_RESISTANCE, kind=NUMERICAL, note=line_note.format(delta)))
+    for x, tol in ((1, RTOL_NUM_VOLTAGE), (9, RTOL_NUM_RESISTANCE), (50, RTOL_NUM_RESISTANCE)):
+        cases.append(Case(
+            "NUM-lines-point-potential-x{}".format(x), S34, "B.3.7 Formula P6.2",
+            "Network, line sources: potential {} m from a 3.6 m rod, I = 1000 A".format(x),
+            "Network.get_point_potential",
+            (lambda x=x: _rod_network(DELTA_LINES, lines=True).get_point_potential([x, 0, 0])),
+            e.surface_potential_rod(75, 1000, 3.6, x), "V",
+            rtol=tol, kind=NUMERICAL, note=line_note.format(DELTA_LINES)))
+
+    # IEEE 80 Annex B with line sources: resistance, and touch and step
+    # voltage as IEEE 80 defines them
+    l_corners = (((0, 0), (-_D, -_D)), ((70, 0), (_D, -_D)), ((70, 35), (_D, _D)),
+                 ((35, 105), (_D, _D)), ((0, 105), (-_D, _D)))
+    first_corner = l_corners[:1]
+    l_meshes = ((0, 0), (63, 0), (63, 28), (28, 98), (0, 98))
+    for name, desc, net, meshes, corners, r_ref, em_ref, es_ref in (
+        ("B1", "Example 1 (no rods)",
+         lambda: _ieee_grid_network(False, delta=DELTA_LINES, lines=True),
+         ((0, 0),), None, 2.67, 984.3, None),
+        ("B2", "Example 2 (20 rods)",
+         lambda: _ieee_grid_network(True, delta=DELTA_LINES, lines=True),
+         ((0, 0),), first_corner, 2.52, 756.2, 459.1),
+        ("B3", "Example 3 (38 rods)",
+         lambda: _ieee_b3_network(DELTA_LINES, lines=True),
+         ((0, 0),), first_corner, 2.28, 519.4, 349.7),
+        ("B4", "Example 4 (L-shaped)",
+         lambda: _ieee_l_grid_network(DELTA_LINES, lines=True),
+         l_meshes, l_corners, 2.34, 742.9, 441.8),
+    ):
+        cases.append(Case(
+            "NUM-lines-IEEE80-{}-Rg".format(name), IEEE80, "Annex B (EPRI comparison)",
+            "Network, line sources: resistance, " + desc, "Network.generate_model",
+            (lambda net=net: net().get_resistance()[0]), r_ref, "ohm",
+            rtol=RTOL_NUM_RESISTANCE, kind=NUMERICAL, note=line_note.format(DELTA_LINES)))
+        cases.append(Case(
+            "NUM-lines-IEEE80-{}-Em-centre".format(name), IEEE80, "16.5.1 and Annex B (EPRI comparison)",
+            "Network, line sources: touch voltage at corner-mesh centre, " + desc,
+            "Network.get_point_potential",
+            (lambda net=net, meshes=meshes: _centre_touch(net(), meshes)), em_ref, "V",
+            # Example 3 is informational: see validation/README.md, "Line sources"
+            rtol=None if name == "B3" else RTOL_NUM_VOLTAGE, kind=NUMERICAL,
+            note=(line_note.format(DELTA_LINES) + " The touch voltage is a small difference of two large "
+                  "voltages: 1 % of the resistance is about 5 % of it."
+                  + (" 10.4 % below EPRI, outside the +/-10 % of the other examples, so informational. "
+                     "The result has settled (NUM-lines-settled-Em); the rod diameter is not stated "
+                     "by IEEE 80, and 8 mm in place of 16 mm gives 493 V." if name == "B3" else ""))))
+        if corners is not None:
+            cases.append(Case(
+                "NUM-lines-IEEE80-{}-Es-bisector".format(name), IEEE80, "16.5.2 and Annex B (EPRI comparison)",
+                "Network, line sources: step voltage 1 m out along the corner bisector, " + desc,
+                "Network.get_point_potential",
+                (lambda net=net, corners=corners: _bisector_step(net(), corners)), es_ref, "V",
+                rtol=RTOL_NUM_VOLTAGE, kind=NUMERICAL, note=line_note.format(DELTA_LINES)))
+
+    # The result must not depend on the element size: Example 3 at 1 m and 0.5 m
+    settled = [("lines", True, 0.01), ("discs", False, None)]
+    for kind, lines, rtol in settled:
+        for quantity, value in (("Rg", lambda n: n.V[0]), ("Em", lambda n: _centre_touch(n, ((0, 0),)))):
+            cases.append(Case(
+                "NUM-{}-settled-{}".format(kind, quantity), IEEE80, "Annex B.3 geometry",
+                "Network, {}: {} with elements of 1 m / 0.5 m, Example 3".format(
+                    kind, "resistance" if quantity == "Rg" else "touch voltage at corner-mesh centre"),
+                "Network.generate_model",
+                (lambda value=value, lines=lines: value(_ieee_b3_network(1.0, lines=lines))
+                 / value(_ieee_b3_network(0.5, lines=lines))),
+                1.0, "-", rtol=rtol, kind=NUMERICAL,
+                note=("Line sources settle." if lines else
+                      "Discs do not settle at these sizes; their agreement with EPRI holds for 0.2 m only.")))
 
     return cases
 

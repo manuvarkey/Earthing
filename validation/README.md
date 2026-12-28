@@ -2,7 +2,7 @@
 
 This folder checks the `earthing` package against worked examples, tables and formulas from published earthing standards.
 
-**Current status:** 231 cases, 217 pass, 0 fail, 14 informational. See [report.md](report.md) for every case.
+**Current status:** 252 cases, 235 pass, 0 fail, 17 informational. See [report.md](report.md) for every case.
 
 ## Quick start
 
@@ -67,7 +67,7 @@ Reference values were copied from these documents. Each case in `cases.py` recor
 | Current | `max_current_density` | ENA S34 C2 (default) and TS 41-24 Table 8 (96 ratings); IS 3043 clause 15.3; IEEE 142 Eq. (4.2) |
 | | `fault_current`, `current_ratio` | IEEE 80 Annex B.1; ENA S34 Appendix D worked examples |
 
-### Numerical solver (`Network`, `generate_model_fast`)
+### Numerical solver (`Network`, `generate_model`)
 
 #### How the solver checks work
 
@@ -88,8 +88,8 @@ Model assumptions for the IEEE 80 examples: 10 mm round conductors are modelled 
 | Example | Resistance | Touch, mesh centre | Touch, worst in mesh | Step, corner bisector | Step, worst at corner |
 | --- | --- | --- | --- | --- | --- |
 | 1: 70 m × 70 m grid, no rods | 2.675 Ω vs 2.67 (+0.2 %) | 993.2 V vs 984.3 (+0.9 %) | 1042.4 V (+5.9 %) | no EPRI value | no EPRI value |
-| 2: same grid, 20 rods | 2.519 Ω vs 2.52 (0.0 %) | 759.3 V vs 756.2 (+0.4 %) | 780.4 V (+3.2 %) | 455.4 V vs 459.1 (−0.8 %) | 457.9 V (−0.3 %) |
-| 3: 63 m × 84 m, 38 rods | 2.285 Ω vs 2.28 (+0.2 %) | 518.7 V vs 519.4 (−0.1 %) | 543.9 V (+4.7 %) | 365.9 V vs 349.7 (+4.6 %) | 367.6 V (+5.1 %) |
+| 2: same grid, 20 rods | 2.519 Ω vs 2.52 (0.0 %) | 759.3 V vs 756.2 (+0.4 %) | 780.4 V (+3.2 %) | 455.4 V vs 459.1 (−0.8 %) | 457.8 V (−0.3 %) |
+| 3: 63 m × 84 m, 38 rods | 2.285 Ω vs 2.28 (+0.2 %) | 518.7 V vs 519.4 (−0.1 %) | 543.9 V (+4.7 %) | 365.8 V vs 349.7 (+4.6 %) | 367.5 V (+5.1 %) |
 | 4: L-shaped, 24 rods | 2.345 Ω vs 2.34 (+0.2 %) | 742.3 V vs 742.9 (−0.1 %) | 778.5 V (+4.8 %) | 442.9 V vs 441.8 (+0.3 %) | 457.8 V (+3.6 %) |
 
 For Example 4, IEEE 80 does not say which corner EPRI used, so the largest over the five outer corner meshes and corners is taken.
@@ -103,7 +103,42 @@ For Example 4, IEEE 80 does not say which corner EPRI used, so the largest over 
 | Strip, 20 m at 0.5 m | IEEE 142 | 0.2 m | +1.7 % |
 | Surface potential 1 m, 9 m, 50 m from a rod | ENA S34 P6.2 | 0.05 m | −2.6 %, −0.2 %, 0.0 % |
 | Two sub-networks (`add_subnet`) | IEEE 142 two-rod formula | 0.05 m | −0.1 % |
-| `generate_model` (slower path) | ENA S34 R1, and equal to `generate_model_fast` | 0.1 m | +1.9 % |
+
+#### Line elements (`lines=True`)
+
+The same checks, with strips and rods divided into lines instead of circular plates:
+
+| Case | Reference | Step | Deviation |
+| --- | --- | --- | --- |
+| Single rod, 3.6 m | ENA S34 R1 | 0.5 m / 0.1 m / 0.025 m | 0.0 % / −0.6 % / −0.7 % |
+| Strip, 20 m at 0.5 m | IEEE 142 | 1 m / 0.1 m | −1.5 % / −1.9 % |
+| Surface potential 1 m, 9 m, 50 m from a rod | ENA S34 P6.2 | 0.5 m | −2.2 %, −0.2 %, 0.0 % |
+
+The IEEE 80 Annex B examples compared with the EPRI results, with a step of 0.5 m:
+
+| Example | Resistance | Touch, mesh centre | Step, corner bisector |
+| --- | --- | --- | --- |
+| 1 | −0.9 % | −6.4 % | no EPRI value |
+| 2 | −1.2 % | −8.2 % | +0.3 % |
+| 3 | −1.0 % | **−10.4 %** (informational) | +5.1 % |
+| 4 | −1.0 % | −8.6 % | +2.0 % |
+
+**The touch voltages are 6 to 10 % below the EPRI values.** This is not on the safe side. Allow for it in a design.
+
+Touch voltage is the small difference between two large voltages, so a small error in either one has a large effect. An error of 1 % in the resistance changes the touch voltage by about 5 %. The results for Example 3 (EPRI: 519.4 V) with different steps are:
+
+| Step | Lines | Discs |
+| --- | --- | --- |
+| 1 m | 465.2 V | 816.6 V |
+| 0.5 m | 465.4 V | 648.5 V |
+| 0.3 m | | 565.9 V |
+| 0.2 m | | 518.7 V |
+
+- **Lines:** the result no longer changes with the step. A different method, which uses the average potential along each element instead of the potential at its centre, gives 466 V.
+- **Circular plates (discs):** the result is still falling at 0.2 m. It agrees with EPRI at this step, but would not at other steps. The good agreement does not show that plates are more accurate.
+- **Unknown inputs:** IEEE 80 does not state the rod diameter used by EPRI. With 8 mm rods instead of 16 mm, lines give 493 V.
+- **Example 3** is outside the tolerance of ±10 %. The tolerance was not changed. The case is listed as informational, for the reasons above.
+- A separate check (`NUM-lines-settled`) confirms that the results with lines do not change with the step.
 
 ### Not checked
 
@@ -149,7 +184,7 @@ The package offers more than one formula for some electrodes. Results differ:
 
 ## Choosing the solver step size
 
-`generate_model_fast` models each conductor segment as a flat disc. The error depends on the step size Δ relative to the conductor size, and it does not keep falling as Δ gets smaller: below the best step it grows again.
+By default `generate_model` models each conductor segment as a flat disc. The error depends on the step size Δ relative to the conductor size, and it does not keep falling as Δ gets smaller: below the best step it grows again.
 
 | Electrode | Best step | Error at best step | Error at other steps |
 | --- | --- | --- | --- |
@@ -157,7 +192,8 @@ The package offers more than one formula for some electrodes. Results differ:
 | Strip | Δ ≈ 4–8 × strip width (0.1–0.2 m for a 25 mm tape) | within 3 % | +10 to +14 % at 16 w |
 | Plate | Δ ≤ side / 5 (0.2 m for a 1 m plate) | within 2 % | converges below side / 10 |
 
-- One step applies to the whole network. Choose it for the most sensitive electrode, usually the rods.
+- The table does not apply to strips and rods with `lines=True`. Their result settles to a fixed value as Δ gets smaller. Rods are within about 3 % up to Δ = 50 × diameter, and strips within 1 % up to Δ = 40 × width. Do not make Δ smaller than the conductor radius.
+- The step applies to all electrodes, except those with their own `size`. Choose it for the most sensitive electrode, usually the rods.
 - Memory grows with the square of the number of elements. The IEEE 80 70 m × 70 m grid needs about 1 GB at Δ = 0.2 m; halving Δ needs about four times that.
 - Large grids are less sensitive than single electrodes: the Annex B grids at Δ = 0.2 m (10 × strip width) still match EPRI resistance to within 0.2 %.
 - When memory limits the step, check the result at two step sizes.
@@ -174,8 +210,8 @@ python3 validation/discretisation_sweep.py
 - `e_mesh_step_grid` always assumed perimeter rods; `rods_on_perimeter=False` now applies IEEE 80 Eqs. (82) and (90).
 - The single-rod solver case failed at Δ = 0.2 m (+9 %); it now runs at 0.1 m (+1.9 %).
 - `Network.step_voltage` sampled the surface at 0.0488 m instead of 1/`mesh_no` (0.05 m), so its "1 m" step was 0.97–0.98 m long and missed the grid corner. It read about 2.5 % low on Example 2 (444.0 V against EPRI 459.1 V). The grid spacing is now exact, the corner lies on a grid point, and differences are scaled to exactly one step length. Example 2 now gives 457.9 V. Fixed in 2.0.3.
-
-Still open: `Network.generate_model` can raise `ZeroDivisionError` at very small steps (seen at Δ = 0.00625 m). `generate_model_fast` does not have this problem.
+- `Network.generate_model` could raise `ZeroDivisionError` at very small steps (seen at Δ = 0.00625 m). Fixed in 2.1.0.
+- Two terms of the solver matrix were interchanged: the effect of element 1 on element 2, and that of 2 on 1. They differ only if the elements have different sizes: Example 2 step voltage 457.9 V → 457.8 V, Example 3 367.6 V → 367.5 V. Fixed in 2.1.0.
 
 ## Files
 
