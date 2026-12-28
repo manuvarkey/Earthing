@@ -123,3 +123,14 @@ def test_equations_and_potential_of_discs():
     network.solve_surface_potential((3, 2), (0, 4), (1, 2))
     assert network.Vg.shape == (2, 3)
     assert network.Vg[1, 2] == pytest.approx(network.get_point_potential([4, 2, 0]))
+
+
+
+def test_short_electrodes_have_an_element():
+    assert _solved(lambda n: n.add_strip([0, 0, -.5], [.2, 0, -.5], .05), .25).V[0] > 0
+    assert _solved(lambda n: n.add_plate([0, 0, -1.5], .6, .6), .4).V[0] > 0
+
+
+def test_mesh_needs_two_conductors_in_each_direction():
+    with pytest.raises(ValueError):
+        library.Network(100, 1).add_mesh([0, 0, -.5], 10, 10, 1, 3, .05)

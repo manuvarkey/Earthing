@@ -818,6 +818,15 @@ DescreteElementPlate = DiscreteElementPlate
 ## NETWORK ELEMENT CLASSES
 
 
+def _no_of_divisions(length, size):
+    """ Number of parts of about the given size in a length
+        At least one, so that an electrode shorter than the size is not lost.
+        Rounding avoids losing a part when, for example, 0.6/0.2 is calculated
+        as 2.9999999999999996.
+    """
+    return max(1, int(round(length/size, 9)))
+
+
 class NetworkElement:
     """Base class for all earth electrod primitives"""
     
@@ -857,11 +866,14 @@ class NetworkElementPlate(NetworkElement):
         
     def discretise(self, size):
         NetworkElement.discretise(self)
-        nw = int(self.w/size/2)
-        nh = int(self.h/size/2)
+        # Number of elements in half of the width and half of the height
+        nw = _no_of_divisions(self.w/2, size)
+        nh = _no_of_divisions(self.h/2, size)
+        # Vectors along the width and height of one element
         delta_w = self.w/(2*nw) * self.w_cap
         delta_h = self.h/(2*nh) * self.h_cap
         area = self.w/nw * self.h/nh / 4
+        # Add elements on both sides of the centre of the plate
         for i in range(-nw, nw):
             for j in range(-nh, nh):
                 loc = (self.loc + delta_w/2 + delta_h/2) + delta_w*i + delta_h*j
@@ -879,7 +891,7 @@ class NetworkElementStrip(NetworkElement):
     def discretise(self, size):
         NetworkElement.discretise(self)
         length = norm(self.loc - self.loc_end)
-        n = int(length/size)
+        n = _no_of_divisions(length, size)
         delta = length/n
         delta_vec = (self.loc_end - self.loc)/length*delta
         n_cap = [0,0,1]
@@ -909,7 +921,7 @@ class NetworkElementPipe(NetworkElement):
             return v1 / norm(v1)
             
         length = norm(self.loc - self.loc_end)
-        n = int(length/size)
+        n = _no_of_divisions(length, size)
         delta = length/n
         delta_vec = (self.loc_end - self.loc)/length*delta
         h_cap = delta_vec / norm(delta_vec)
@@ -1003,12 +1015,15 @@ class Network:
             Ny: number of grid conductors in y direction
             w: Strip width
         """
+        if Nx < 2 or Ny < 2:
+            raise ValueError('A mesh needs at least 2 conductors in each direction')
         
+        # Conductors along x, spaced evenly along y
         for i in range(Nx):
             loc_start = np.array(loc) + np.array([0, i*Ly/(Nx-1), 0])
             loc_end = loc_start + np.array([Lx, 0, 0])
             self.add_strip(loc_start, loc_end, w)
-        # Add second row offset by 2*w to avoid computation errors
+        # Conductors along y, spaced evenly along x
         for i in range(Ny):
             loc_start = np.array(loc) + np.array([i*Lx/(Ny-1), 0, 0])
             loc_end = loc_start + np.array([0, Ly, 0])
