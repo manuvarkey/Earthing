@@ -1022,14 +1022,29 @@ def _s34_network():
     return n
 
 
+@functools.lru_cache(maxsize=None)
+def _ieee_b5_network():
+    """IEEE 80 Figure B.5: equally spaced grid with nine rods, 300 ohm-m to a
+    depth of 4.572 m and 100 ohm-m below"""
+    n = e.Network(300, 1, rho_lower=100, layer_depth=4.572)
+    n.add_mesh([0, 0, -0.5], 60.96, 60.96, 5, 5, 0.02)
+    for x in (0, 30.48, 60.96):
+        for y in (0, 30.48, 60.96):
+            n.add_rod([x, y, -0.5], 0.00635, 9.144)
+    n.generate_model(DELTA_LINES, lines=True, min_pieces=None)
+    n.solve_model()
+    return n
+
+
 def _touch_percent(n, x, y):
     """Touch voltage at a point, in percent of the grid voltage"""
     gpr = n.gpr()[0]
     return 100 * (gpr - n.get_point_potential([x, y, 0])) / gpr
 
 
-# IEEE 80-2013 Annex H, Grids 1 and 2: 70 m x 70 m, 14 m mesh, 2/0 copper at
+# IEEE 80-2013 Annex H, Grids 1 to 3: 70 m x 70 m, 14 m mesh, 2/0 copper at
 # 0.5 m depth in soil of 140 ohm-m. Grid 2 has 20 rods of 7.5 m on the perimeter.
+# Grid 3 is Grid 2 in two layers: 300 ohm-m to a depth of 6.096 m, 100 ohm-m below.
 # The annex gives results of commercial programs. The values were read from the
 # copy at easypower.com/resources/article/xgslab-ieee-std-80-benchmarks.
 ANNEX_H_D = 0.0105  # Diameter of 2/0 stranded copper (m)
@@ -1037,8 +1052,11 @@ ANNEX_H_CURRENT = 744.8
 
 
 @functools.lru_cache(maxsize=None)
-def _annex_h_network(with_rods):
-    n = e.Network(140, ANNEX_H_CURRENT)
+def _annex_h_network(with_rods, two_layers=False):
+    if two_layers:
+        n = e.Network(300, ANNEX_H_CURRENT, rho_lower=100, layer_depth=6.096)
+    else:
+        n = e.Network(140, ANNEX_H_CURRENT)
     # A strip of width 2d acts like a round conductor of diameter d
     n.add_mesh([0, 0, -0.5], 70, 70, 6, 6, 2 * ANNEX_H_D)
     if with_rods:
@@ -1077,10 +1095,10 @@ def _backfill_resistance(rho_shell, diameter):
     return n.V[0]
 
 
-def _annex_h_worst_touch(with_rods):
+def _annex_h_worst_touch(with_rods, two_layers=False):
     """Highest touch voltage in the corner mesh, on a grid of 0.2 m"""
     points = [0.2 * i for i in range(1, 70)]
-    return float(_annex_h_network(with_rods).touch_voltage_map(points, points).max())
+    return float(_annex_h_network(with_rods, two_layers).touch_voltage_map(points, points).max())
 
 
 def _ieee_l_mesh_voltage():
@@ -1407,26 +1425,42 @@ def _numerical_cases() -> List[Case]:
 
     # IEEE 80-2013 Annex H against CDEGS. The results of ETAP,
     # WinIGS and XGSLab are listed in validation/README.md.
-    for grid, with_rods, r_ref, t1_ref, t3_ref, s1_ref in (
-        (1, False, 1.000, 194.9, 202.7, 89.3),
-        (2, True, 0.917, 145.4, 149.6, 70.7),
+    # Each soil is (with rods, two layers)
+    for grid, soil, r_ref, t1_ref, t3_ref, s1_ref in (
+        (1, (False, False), 1.000, 194.9, 202.7, 89.3),
+        (2, (True, False), 0.917, 145.4, 149.6, 70.7),
+        (3, (True, True), 0.970, 261.0, 262.5, 101.9),
     ):
         note = ("Reference: CDEGS result in IEEE 80-2013 Annex H. 2/0 copper taken as 10.5 mm, step 0.5 m."
-                + (" Rod diameter of 16 mm assumed." if with_rods else ""))
+                + (" Rod diameter of 16 mm assumed." if soil[0] else ""))
         for name, what, func, ref, unit, tol in (
-            ("Rg", "resistance", lambda r=with_rods: _annex_h_network(r).resistance_matrix()[0, 0],
+            ("Rg", "resistance", lambda s=soil: _annex_h_network(*s).resistance_matrix()[0, 0],
              r_ref, "ohm", 0.02),
             ("T1", "touch voltage at centre of corner mesh",
-             lambda r=with_rods: _centre_touch(_annex_h_network(r), ((0, 0),), size=14), t1_ref, "V", 0.02),
+             lambda s=soil: _centre_touch(_annex_h_network(*s), ((0, 0),), size=14), t1_ref, "V", 0.02),
             ("T3", "highest touch voltage in corner mesh",
-             lambda r=with_rods: _annex_h_worst_touch(r), t3_ref, "V", 0.02),
+             lambda s=soil: _annex_h_worst_touch(*s), t3_ref, "V", 0.02),
             ("S1", "step voltage at corner",
-             lambda r=with_rods: _bisector_step(_annex_h_network(r), first_corner), s1_ref, "V", 0.05),
+             lambda s=soil: _bisector_step(_annex_h_network(*s), first_corner), s1_ref, "V", 0.05),
         ):
             cases.append(Case(
                 "NUM-lines-AnnexH-{}-{}".format(grid, name), IEEE80_2013, "Annex H, Grid {}".format(grid),
                 "Network, line sources: {}, Annex H Grid {}".format(what, grid),
                 "Network.generate_model", func, ref, unit, rtol=tol, kind=NUMERICAL, note=note))
+
+    # IEEE 80 Annex B.5, exhibit 1 (two layers), against EPRI
+    b5 = ("Reference is the EPRI TR-100622 result quoted in IEEE 80 Annex B.5. Rod diameter is not stated; "
+          "12.7 mm is assumed. Informational: the same program agrees with CDEGS for the two layers "
+          "of IEEE 80-2013 Annex H Grid 3 (NUM-lines-AnnexH-3). The cause of the difference is not known.")
+    for name, what, func, ref, unit in (
+        ("Rg", "resistance", lambda: _ieee_b5_network().get_resistance()[0], 1.353, "ohm"),
+        ("Em", "touch voltage at centre of corner mesh, % of grid voltage",
+         lambda: _touch_percent(_ieee_b5_network(), 7.62, 7.62), 49.66, "%"),
+    ):
+        cases.append(Case(
+            "NUM-lines-IEEE80-exhibit1-" + name, IEEE80, "Annex B.5",
+            "Network, line sources: {}, 61 m x 61 m grid with 9 rods in two layers".format(what),
+            "Network.generate_model", func, ref, unit, rtol=None, kind=NUMERICAL, note=b5))
 
     # IEEE 80 Annex B.6, exhibit 2, against EPRI
     b6 = ("Reference is the EPRI TR-100622 result quoted in IEEE 80 Annex B.6. Positions read from "

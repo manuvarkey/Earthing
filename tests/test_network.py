@@ -578,3 +578,97 @@ def test_backfill_surface_and_errors():
     network.add_rod([.15, 0, 0], .008, 3, backfill_rho=2.5, backfill_radius=.1)
     with pytest.raises(library.ElectrodesTouchError):
         network.generate_model()
+
+
+SOILS = [(100, 1000, 2), (300, 100, 4.6)]
+
+
+def layered_network(rho, rho_lower, layer_depth, Ig=1):
+    network = library.Network(rho, Ig, rho_lower, layer_depth)
+    network.add_mesh([0, 0, -.5], 10, 10, 3, 3, .02)
+    for loc in ([0, 0, -.5], [10, 0, -.5], [0, 10, -.5], [10, 10, -.5]):
+        network.add_rod(loc, .008, 5, id='rod')
+    return network
+
+
+def solved(network, *args, **kwargs):
+    network.generate_model(*args, **kwargs)
+    network.solve_model()
+    return network
+
+
+def test_two_layers_with_equal_resistivity_are_uniform_soil():
+    uniform = library.Network(100, 1)
+    layered = library.Network(100, 1, 100, 2)
+    for network in (uniform, layered):
+        # Two rods, so that the elements are the same in both networks
+        network.add_rod([0, 0, -.5], .008, 1.5)
+        network.add_rod([0, 0, -2], .008, 1.5)
+        solved(network, .5, min_pieces=None)
+    assert layered.V[0] == pytest.approx(uniform.V[0], rel=1e-9)
+    points = [[1, 0, 0], [1, 0, -1], [1, 0, -4]]
+    assert layered.get_point_potential(points) == pytest.approx(uniform.get_point_potential(points), rel=1e-9)
+    # A rod through both layers is one electrode
+    network = library.Network(100, 1, 100, 2)
+    network.add_rod([0, 0, -.5], .008, 3)
+    solved(network, .5, min_pieces=None)
+    assert network.V[0] == pytest.approx(uniform.V[0], rel=1e-9)
+    assert len(network.current_density()['current']) == 1
+
+
+def test_two_layers_approach_uniform_soil_at_the_limits():
+    uniform = solved(layered_network(100, None, None)).V[0]
+    assert solved(layered_network(100, 1000, 2000)).V[0] == pytest.approx(uniform, rel=.02)
+    assert solved(layered_network(1000, 100, .005)).V[0] == pytest.approx(uniform, rel=.02)
+
+
+@pytest.mark.parametrize('soil', SOILS)
+def test_potential_and_current_where_the_layers_meet(soil):
+    """The potential and the current density are the same on both sides, and no
+    current leaves the surface"""
+    rho, rho_lower, depth = soil
+    network = solved(layered_network(*soil))
+    small = .02  # Large compared with the small errors of the image series
+    def potential(z):
+        return network.get_point_potential([[12, 3, z], [20, 20, z]])
+    above, below = potential(-depth), potential(-depth - 1e-9)
+    assert above == pytest.approx(below, rel=1e-3)
+    current_above = (potential(-depth + small) - above)/small/rho
+    current_below = (below - potential(-depth - small))/small/rho_lower
+    assert current_above == pytest.approx(current_below, rel=.05)
+    current_surface = (potential(0) - potential(-small))/small/rho
+    assert np.all(np.abs(current_surface) < .05*np.abs(current_above))
+    # Far away only the lower layer counts
+    assert network.get_point_potential([1e4, 0, 0]) == pytest.approx(rho_lower/(2*np.pi*1e4), rel=.02)
+
+
+@pytest.mark.parametrize('soil', SOILS)
+def test_two_layers_other_results(soil):
+    network = solved(layered_network(*soil))
+    x = np.arange(-2., 12.)
+    fast = network.surface_potential_map(x, x)
+    exact = network.get_point_potential(np.stack((*np.meshgrid(x, x), np.zeros((14, 14))), axis=-1))
+    assert fast == pytest.approx(exact, rel=.02)
+    # All elements are in one layer, and the result does not depend on the size
+    for element in network.discrete_elements:
+        ends = element.loc[2] + np.array([-.5, .5])*element.delta_vec[2] + soil[2]
+        assert ends[0]*ends[1] > -1e-9
+    assert solved(layered_network(*soil), .25).V[0] == pytest.approx(network.V[0], rel=.01)
+    assert network.current_density()['current'].sum() == pytest.approx(1)
+
+
+def test_two_layers_errors():
+    for soil in ((100, 1, 50), (100, 1, None, 2), (100, 1, 0, 2), (100, 1, 50, 0)):
+        with pytest.raises(ValueError):
+            library.Network(*soil)
+    with pytest.raises(ValueError):
+        layered_network(100, 500, 2) + layered_network(100, 500, 3)
+    joined = layered_network(100, 500, 2) + layered_network(100, 500, 2)
+    assert (joined.rho_lower, joined.layer_depth) == (500, 2)
+    network = library.Network(100, 1, 500, 1.5)
+    network.add_plate([0, 0, -1.5], 1, 1)
+    with pytest.raises(ValueError):
+        network.generate_model()
+    network = library.Network(100, 1, 500, 2.5)
+    network.add_plate([0, 0, -1.5], 1, 1)
+    assert solved(network).V[0] > 0

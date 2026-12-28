@@ -297,12 +297,14 @@ Finds which points are inside a polygon or on its edge.
 
 ## Network class
 
-### `Network(rho, Ig)`
+### `Network(rho, Ig, rho_lower=None, layer_depth=None)`
 
 Creates a numerical earth-network model.
 
-- `rho` (`float`): soil resistivity, ohm-m.
+- `rho` (`float`): soil resistivity, ohm-m. With two layers this is the upper one.
 - `Ig` (`float` or sequence of current values): current injection for the first subnet, A.
+- `rho_lower` (`float`): resistivity of the lower soil layer, ohm-m. `None`: uniform soil.
+- `layer_depth` (`float`): depth of the upper soil layer, m. Give both or none. Strips and rods may pass through both layers; a plate that does gives a `ValueError`.
 - Returns: a `Network` instance.
 
 ### Geometry and model methods

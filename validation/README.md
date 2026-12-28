@@ -2,7 +2,7 @@
 
 This folder checks the `earthing` package against worked examples, tables and formulas from published earthing standards.
 
-**Current status:** 277 cases, 254 pass, 0 fail, 23 informational. See [report.md](report.md) for every case.
+**Current status:** 283 cases, 258 pass, 0 fail, 25 informational. See [report.md](report.md) for every case.
 
 ## Quick start
 
@@ -144,6 +144,17 @@ The touch voltages are 6 to 10 % below the EPRI values. The checks below show th
 | Step, corner (V) | 70.7 | 71.5 | 72.4 | 79.3 | 70.7 | 69.4 |
 
 The values of the programs were read from a [copy of the tables](https://www.easypower.com/resources/article/xgslab-ieee-std-80-benchmarks). The conductor is taken as 10.5 mm, the diameter IEEE 80 Annex B.1 gives for 2/0 stranded copper. The rods are taken as 16 mm in diameter, which is an assumption.
+
+Grid 3 of Annex H is Grid 2 in soil with two layers, 300 Ω·m to a depth of 6.096 m and 100 Ω·m below:
+
+| | CDEGS | WinIGS | XGSLab | ETAP | Lines, 0.5 m |
+| --- | --- | --- | --- | --- | --- |
+| Resistance (Ω) | 0.970 | 0.972 | 0.970 | 0.970 | 0.967 |
+| Touch, mesh centre (V) | 261.0 | 264.5 | 264.5 | 268.5 | 261.9 |
+| Touch, worst in mesh (V) | 262.5 | 266.2 | 266.7 | 269.7 | 263.4 |
+| Step, corner (V) | 101.9 | 103.5 | 101.6 | 117.0 | 102.0 |
+
+The other published example with two layers, IEEE 80 Annex B.5, does not agree: the resistance is 16 % below the EPRI result (1.138 Ω against 1.353 Ω) and the touch voltage at the mesh centre is 43.7 % of the grid voltage against 49.7 %. The cause is not known. The two cases are informational, because the same program agrees with CDEGS above, and the unit tests check that the potential and the current are the same on both sides of the place where the layers meet.
 
 ENA S34 also quotes computer results, for the 30 m × 20 m grid with ten rods of its case study 1. It does not name the program. Touch voltage in percent of the grid voltage:
 

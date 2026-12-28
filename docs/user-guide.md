@@ -193,6 +193,26 @@ network.generate_model()
 network.solve_model()
 ```
 
+### Soil with two layers
+
+Give the resistivity of the lower layer and the depth of the upper one:
+
+```python
+from earthing import Network
+
+# 100 ohm-m down to 2 m, 500 ohm-m below.
+network = Network(rho=100.0, Ig=500.0, rho_lower=500.0, layer_depth=2.0)
+network.add_mesh((0.0, 0.0, -0.5), 10.0, 10.0, 3, 3, 0.05)
+network.add_rod((0.0, 0.0, -0.5), 0.008, 3.0)
+network.generate_model()
+network.solve_model()
+```
+
+- Everything else is used as in uniform soil.
+- Strips and rods may pass through both layers. A plate must be completely in one layer.
+- The closed-form functions, such as `resistance_grid`, are for uniform soil only.
+- The calculation takes longer than in uniform soil, above all if one layer has a much higher resistivity than the other. For about 1000 elements the model took 1 s with a ratio of 3, and 26 s with a ratio of 100.
+
 ### Backfill around electrodes
 
 A rod in a hole filled with bentonite, conductive compound or concrete has a lower resistance. Give the resistivity and the outer radius of the material:
