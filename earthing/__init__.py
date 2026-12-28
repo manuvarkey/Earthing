@@ -834,6 +834,8 @@ class NetworkElement:
         self.loc = np.array(loc)
         self.rho = rho
         self.elements = []
+        self.size = None  # Element size of this electrode. None: size of model
+        self.id = None  # Name given by the user, to identify the electrode
         
     def discretise(self):
         self.elements = []
@@ -982,30 +984,38 @@ class Network:
         self.elements.append([])
         self.clear_model()
 
-    def add_strip(self, loc_start, loc_end, w):
+    def add_strip(self, loc_start, loc_end, w, size=None, id=None):
         """ Add strip element
         
             loc_start: Start coordinates of strip
             loc_end: End coordinates of strip
             w: Strip width
+            size: Element size for this electrode (default: size of the model)
+            id: Name to identify this electrode in results and errors
         """
         element = NetworkElementStrip(np.array(loc_start), 
                                       self.rho, w, np.array(loc_end))
+        element.size = size
+        element.id = id
         self.elements[-1].append(element)
         
-    def add_rod(self, loc, radius, length):
+    def add_rod(self, loc, radius, length, size=None, id=None):
         """ Add a vertical rod/ pipe element
         
             loc: Coordinates of pipe (z coordinate defines the rod top)
             radius: Rod radius
             length: Rod length
+            size: Element size for this electrode (default: size of the model)
+            id: Name to identify this electrode in results and errors
         """
         loc_start = np.array(loc)
         loc_end = np.array(loc) + np.array([0,0,-length])
         element = NetworkElementPipe(loc_start, self.rho, radius, loc_end)
+        element.size = size
+        element.id = id
         self.elements[-1].append(element)
     
-    def add_mesh(self, loc, Lx, Ly, Nx, Ny, w):
+    def add_mesh(self, loc, Lx, Ly, Nx, Ny, w, size=None, id=None):
         """ Add a uniform mesh earthing grid
         
             loc: Start coordinates of grid
@@ -1014,6 +1024,8 @@ class Network:
             Nx: number of grid conductors in x direction
             Ny: number of grid conductors in y direction
             w: Strip width
+            size: Element size for the mesh (default: size of the model)
+            id: Name to identify the mesh in results and errors
         """
         if Nx < 2 or Ny < 2:
             raise ValueError('A mesh needs at least 2 conductors in each direction')
@@ -1022,14 +1034,15 @@ class Network:
         for i in range(Nx):
             loc_start = np.array(loc) + np.array([0, i*Ly/(Nx-1), 0])
             loc_end = loc_start + np.array([Lx, 0, 0])
-            self.add_strip(loc_start, loc_end, w)
+            self.add_strip(loc_start, loc_end, w, size, id)
         # Conductors along y, spaced evenly along x
         for i in range(Ny):
             loc_start = np.array(loc) + np.array([i*Lx/(Ny-1), 0, 0])
             loc_end = loc_start + np.array([0, Ly, 0])
-            self.add_strip(loc_start, loc_end, w)
+            self.add_strip(loc_start, loc_end, w, size, id)
             
-    def add_plate(self, loc, w, h, n_cap=[1,0,0], h_cap=[0,0,1]):
+    def add_plate(self, loc, w, h, n_cap=[1,0,0], h_cap=[0,0,1], 
+                  size=None, id=None):
         """ Add plate element
         
             loc: Coordinates of pipe (z coordinate defines the rod top)
@@ -1037,8 +1050,12 @@ class Network:
             h: Height of plate
             n_cap: Normal vector perpendicular to plate
             h_cap: Vector in the direction of plate height
+            size: Element size for this electrode (default: size of the model)
+            id: Name to identify this electrode in results and errors
         """
         element = NetworkElementPlate(loc, self.rho, w, h, n_cap, h_cap)
+        element.size = size
+        element.id = id
         self.elements[-1].append(element)
         
     # Solution functions
@@ -1056,7 +1073,7 @@ class Network:
         for subnet in self.elements:
             subnet_discrete_elements = []
             for element in subnet:
-                element.discretise(desc_size)
+                element.discretise(element.size or desc_size)
                 discrete_elements = element.get_discrete_elements()
                 subnet_discrete_elements += discrete_elements
             self.discrete_elements += subnet_discrete_elements

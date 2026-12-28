@@ -134,3 +134,12 @@ def test_short_electrodes_have_an_element():
 def test_mesh_needs_two_conductors_in_each_direction():
     with pytest.raises(ValueError):
         library.Network(100, 1).add_mesh([0, 0, -.5], 10, 10, 1, 3, .05)
+
+
+def test_element_size_of_one_electrode():
+    network = library.Network(100, 1)
+    network.add_strip([0, 0, -.5], [10, 0, -.5], .05, id='strip')
+    network.add_rod([10, 0, -.5], .008, 3, size=.1, id='rod')
+    network.mesh_geometry(.5)
+    assert len(network.discrete_elements) == 20 + 30
+    assert [element.id for element in network.elements[0]] == ['strip', 'rod']
