@@ -143,3 +143,35 @@ def test_element_size_of_one_electrode():
     network.mesh_geometry(.5)
     assert len(network.discrete_elements) == 20 + 30
     assert [element.id for element in network.elements[0]] == ['strip', 'rod']
+
+
+@pytest.mark.parametrize('angle', [90, 45, 26.565, 10])
+def test_crossing_strips(angle):
+    """Crossing strips gave elements on top of each other: 0.224 Ohm at size
+    0.4 and -642 Ohm at 0.22 for the right angle, in place of about 31"""
+    c, s = np.cos(np.radians(angle)), np.sin(np.radians(angle))
+
+    def build(network):
+        network.add_strip([-1, 0, -.5], [1, 0, -.5], .05)
+        network.add_strip([-c, -s, -.5], [c, s, -.5], .05)
+
+    results = [_solved(build, size).V[0] for size in (.4, .33, .25, .22, .2, .15, .1)]
+    assert max(results)/min(results) < 1.2
+    assert np.all(np.diff(results) < 0.02*results[0])   # settles from above
+
+
+def test_mesh_at_any_spacing():
+    for spacing in (0.7, 0.8, 1.0, 2.9, 3.9):
+        results = [_solved(lambda n: n.add_mesh([0, 0, -.5], 2*spacing, 2*spacing, 3, 3, .05), size).V[0]
+                   for size in (.25, .23, .21)]
+        assert max(results)/min(results) < 1.03
+
+
+def test_networks_that_touch_are_an_error():
+    network = library.Network(100, 1)
+    network.add_mesh([0, 0, -.5], 10, 10, 3, 3, .05, id='mesh')
+    network.add_subnet(0)
+    network.add_rod([10, 5, 0], .008, 3, id='rod')
+    with pytest.raises(library.ElectrodesTouchError) as info:
+        network.generate_model_fast(.25)
+    assert info.value.ids == ('mesh', 'rod')

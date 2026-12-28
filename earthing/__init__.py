@@ -889,6 +889,7 @@ class NetworkElementStrip(NetworkElement):
         NetworkElement.__init__(self, loc, rho)
         self.w = w
         self.loc_end = np.array(loc_end)
+        self.half_width = w/2  # Distance from the axis to the edge
         
     def discretise(self, size):
         NetworkElement.discretise(self)
@@ -910,6 +911,7 @@ class NetworkElementPipe(NetworkElement):
         NetworkElement.__init__(self, loc, rho)
         self.radius = radius
         self.loc_end = np.array(loc_end)
+        self.half_width = radius  # Distance from the axis to the edge
         
     def discretise(self, size):
         NetworkElement.discretise(self)
@@ -935,6 +937,60 @@ class NetworkElementPipe(NetworkElement):
             self.elements.append(element)
             
             
+def _conductor_distance(p0, p1, q0, q1):
+    """ Find the shortest distance between two straight conductors
+    
+        p0, p1: End coordinates of the first conductor
+        q0, q1: End coordinates of the second conductor
+        Returns: (distance, location on the first conductor)
+    """
+    u = p1 - p0
+    v = q1 - q0
+    w = p0 - q0
+    pairs = []  # Pairs of points, one on each conductor
+    
+    # Case 1: The closest points are between the ends of both conductors
+    # The points are p0 + s*u and q0 + t*v. The line joining them is at right
+    # angles to both conductors, which gives two equations for s and t.
+    det = (u @ u)*(v @ v) - (u @ v)**2
+    if det > 1e-12*(u @ u)*(v @ v):  # det is 0 for parallel conductors
+        s = ((u @ v)*(v @ w) - (v @ v)*(u @ w))/det
+        t = ((u @ u)*(v @ w) - (u @ v)*(u @ w))/det
+        if 0 <= s <= 1 and 0 <= t <= 1:
+            pairs.append((p0 + s*u, q0 + t*v))
+            
+    # Case 2: One of the closest points is an end of a conductor
+    def closest_point(loc, start, vec):
+        """ Point of the conductor start to start + vec that is closest to loc """
+        part = (loc - start) @ vec/(vec @ vec)
+        return start + min(1, max(0, part))*vec
+        
+    for end in (q0, q1):
+        pairs.append((closest_point(end, p0, u), end))
+    for end in (p0, p1):
+        pairs.append((end, closest_point(end, q0, v)))
+    
+    # Select the pair with the shortest distance
+    distances = [norm(p - q) for p, q in pairs]
+    index = np.argmin(distances)
+    return distances[index], pairs[index][0]
+
+
+class ElectrodesTouchError(ValueError):
+    """ Error raised if electrodes of two subnets touch
+        They are then a single electrode and cannot have different voltages
+    
+        ids: Names of the two electrodes
+        loc: Location where they touch
+    """
+
+    def __init__(self, id_a, id_b, loc):
+        ValueError.__init__(self, 'Electrodes of two subnets touch at '
+                            '(%.2f, %.2f, %.2f)' % tuple(loc))
+        self.ids = (id_a, id_b)
+        self.loc = tuple(float(v) for v in loc)
+
+
 ## NETWORK CLASS
         
     
@@ -962,6 +1018,7 @@ class Network:
         """ Clear calculation variables """
         self.discrete_elements = []
         self.subnet_sizes = []
+        self.owners = []  # (subnet no, electrode no) of each discrete element
         self.A = None
         self.B = None
         self.X = None
@@ -1061,23 +1118,111 @@ class Network:
     # Solution functions
     
     def mesh_geometry(self, desc_size=0.2):
-        """Descretise geometry"""
+        """ Descretise geometry
+        
+            desc_size: Size of the discrete elements (m)
+            Returns: Number of discrete elements
+        """
         
         if not self.elements[-1]:
             raise Exception('No problem geometry found')
             
-        self.discrete_elements = []
-        self.subnet_sizes = []
+        # Results of an earlier geometry are no longer valid
+        self.clear_model()
+        
+        self._check_subnets_touch()
         
         # Descretise Geometry
-        for subnet in self.elements:
-            subnet_discrete_elements = []
-            for element in subnet:
+        discrete_elements = []
+        owners = []
+        for subnet_no, subnet in enumerate(self.elements):
+            for element_no, element in enumerate(subnet):
                 element.discretise(element.size or desc_size)
-                discrete_elements = element.get_discrete_elements()
-                subnet_discrete_elements += discrete_elements
-            self.discrete_elements += subnet_discrete_elements
-            self.subnet_sizes.append(len(subnet_discrete_elements))
+                new_elements = element.get_discrete_elements()
+                discrete_elements += new_elements
+                owners += [(subnet_no, element_no)]*len(new_elements)
+                
+        # Leave out elements which lie on top of another element
+        selected = self._find_separate_elements(discrete_elements, owners)
+        self.discrete_elements = [discrete_elements[i] for i in selected]
+        self.owners = [owners[i] for i in selected]
+        
+        # Count the elements of each subnet
+        self.subnet_sizes = [0]*len(self.elements)
+        for subnet_no, element_no in self.owners:
+            self.subnet_sizes[subnet_no] += 1
+        return len(self.discrete_elements)
+            
+    def _check_subnets_touch(self):
+        """ Raise an error if a strip or rod touches one of another subnet """
+        
+        # Collect strips and rods along with the subnet number
+        conductors = []
+        for subnet_no, subnet in enumerate(self.elements):
+            for element in subnet:
+                if isinstance(element, NetworkElementStrip) \
+                   or isinstance(element, NetworkElementPipe):
+                    conductors.append((subnet_no, element))
+                    
+        # Compare each pair of conductors of different subnets
+        for i, (subnet_a, a) in enumerate(conductors):
+            for subnet_b, b in conductors[i+1:]:
+                if subnet_a == subnet_b:
+                    continue
+                # The conductors touch if their axes are closer than this
+                limit = a.half_width + b.half_width
+                
+                # Quick check to save time: skip conductors which are clearly
+                # apart along x, y or z
+                a_min = np.minimum(a.loc, a.loc_end)
+                a_max = np.maximum(a.loc, a.loc_end)
+                b_min = np.minimum(b.loc, b.loc_end)
+                b_max = np.maximum(b.loc, b.loc_end)
+                if np.any(a_min - limit > b_max) or np.any(b_min - limit > a_max):
+                    continue
+                    
+                distance, loc = _conductor_distance(a.loc, a.loc_end, 
+                                                    b.loc, b.loc_end)
+                if distance < limit:
+                    raise ElectrodesTouchError(a.id, b.id, loc)
+                    
+    def _find_separate_elements(self, discrete_elements, owners):
+        """ Find the elements which do not lie on top of another element
+        
+            Where two strips cross, an element of one strip can lie on top of
+            an element of the other. Both elements then have the same
+            equation, and there is no unique way to share the current between 
+            them. The solution fails or gives a wrong result. The second
+            element adds no new contact with soil, so it is left out.
+            
+            discrete_elements: Elements of all subnets
+            owners: (subnet no, electrode no) of each element
+            Returns: Index numbers of the elements to be used
+        """
+        LOC = np.array([element.loc for element in discrete_elements])
+        # Radius of a circle with the area of the element
+        radius = np.sqrt([element.area/pi for element in discrete_elements])
+        
+        # Start with the largest elements, so that the smaller one of two
+        # elements is left out
+        selected = np.zeros(len(discrete_elements), dtype=bool)
+        for i in np.argsort(-radius, kind='stable'):
+            # Two elements lie on top of each other if the centre of each one
+            # is within the circle of the other
+            distance = np.sqrt(np.sum((LOC - LOC[i])**2, axis=1))
+            overlap = selected & (distance < np.minimum(radius, radius[i]))
+            for j in np.flatnonzero(overlap):
+                if owners[i][0] != owners[j][0]:
+                    raise ElectrodesTouchError(self._get_electrode(owners[j]).id,
+                                               self._get_electrode(owners[i]).id,
+                                               LOC[i])
+            selected[i] = not np.any(overlap)
+        return np.flatnonzero(selected)
+        
+    def _get_electrode(self, owner):
+        """ Get electrode from its (subnet no, electrode no) """
+        subnet_no, element_no = owner
+        return self.elements[subnet_no][element_no]
             
     def generate_model(self, desc_size=0.25, progress=None):
         """ Formulate system of equations
