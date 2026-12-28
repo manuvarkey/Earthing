@@ -722,7 +722,7 @@ class DiscreteElementCylindrical(DiscreteElement):
     """ 1D approximation for cylindrical elememt
         Uses radial current distribution upto critical distance and 
         spherical distribution beyond critical distance
-        Not used by Network, which divides electrodes into circular plates
+        Not used by Network, see DiscreteElementPlate and DiscreteElementLine
     """
     
     def __init__(self, loc, rho, radius, length):
@@ -809,6 +809,68 @@ class DiscreteElementPlate(DiscreteElement):
         return coeff
 
 
+class DiscreteElementLine(DiscreteElement):
+    """ Line element for a piece of a strip or rod
+        The current is given off evenly along the length of the line. The
+        potential is found by exact integration along the line. It thus depends
+        on the direction of the point from the element also, and not only on the
+        distance as in DiscreteElementCylindrical.
+    """
+    
+    def __init__(self, loc, rho, area, delta_vec, radius):
+        """ loc: Coordinates of the centre of the line
+            area: Area of the piece of the electrode (m2)
+            delta_vec: Vector from one end of the line to the other
+            radius: Radius of the conductor (m)
+        """
+        DiscreteElement.__init__(self, loc, rho)
+        self.area = area
+        self.delta_vec = np.array(delta_vec)
+        self.length = norm(delta_vec)
+        self.radius = radius
+        
+    def pot_coeff_self(self):
+        # The potential at the centre of the element, on the conductor surface
+        return self.pot_coeff(self.loc)
+        
+    def pot_coeff(self, loc, mirror=False):
+        """ Function to compute mutual potencial coefficient
+        
+            loc: Coordinates of one point, or an array of many points, see
+                 DiscreteElementPlate
+            mirror: True: Use the mirror image of the line
+        """
+        L = self.length
+        # Distance vector from the centre of the line to the point
+        direction = self.delta_vec/L
+        if mirror == False:
+            d = loc - self.loc
+        else:
+            mirror_loc = np.copy(self.loc)
+            mirror_loc[2] = -mirror_loc[2]
+            direction = direction * np.array([1, 1, -1])
+            d = loc - mirror_loc
+            
+        # Cylindrical coordinates of the point. The axis is the line.
+        z = np.dot(d, direction)  # Distance along the line from its centre
+        r2 = np.sum(d**2, axis=-1) - z**2  # Square of distance from the line
+        # A point inside the conductor has the potential of its surface
+        r = np.sqrt(np.maximum(r2, self.radius**2))
+        
+        # A small length ds at position s along the line gives off the current
+        # ds/L. Its potential is that of a point source:
+        #
+        #   dV = rho/(4*pi) * (ds/L) / sqrt(r**2 + (z-s)**2)
+        #
+        # Adding up from s = -L/2 to s = L/2 gives
+        #
+        #   V = rho/(4*pi*L) * (arcsinh((z + L/2)/r) - arcsinh((z - L/2)/r))
+        #
+        coeff = self.rho/(4*pi*L)*(np.arcsinh((z + L/2)/r) 
+                                   - np.arcsinh((z - L/2)/r))
+        return coeff
+
+
 # Deprecated misspelled class names, kept for backward compatibility
 DescreteElement = DiscreteElement
 DescreteElementCylindrical = DiscreteElementCylindrical
@@ -866,7 +928,8 @@ class NetworkElementPlate(NetworkElement):
         self.h_cap = np.array(h_cap) / norm(h_cap)
         self.w_cap = np.cross(self.h_cap, self.n_cap)
         
-    def discretise(self, size):
+    def discretise(self, size, lines=False):
+        # Plates are always divided into circular plates, also if lines is True
         NetworkElement.discretise(self)
         # Number of elements in half of the width and half of the height
         nw = _no_of_divisions(self.w/2, size)
@@ -890,8 +953,13 @@ class NetworkElementStrip(NetworkElement):
         self.w = w
         self.loc_end = np.array(loc_end)
         self.half_width = w/2  # Distance from the axis to the edge
+        self.line_radius = w/4  # Radius of a round conductor which has the 
+                                # same resistance as a thin strip
         
-    def discretise(self, size):
+    def discretise(self, size, lines=False):
+        """ size: Size of the discrete elements (m)
+            lines: True: Use line elements instead of circular plates
+        """
         NetworkElement.discretise(self)
         length = norm(self.loc - self.loc_end)
         n = _no_of_divisions(length, size)
@@ -901,7 +969,11 @@ class NetworkElementStrip(NetworkElement):
         area = self.w * norm(delta_vec)
         for i in range(0, n):
             loc = (self.loc + delta_vec/2) + delta_vec * i
-            element = DiscreteElementPlate(loc, self.rho, area, n_cap)
+            if lines:
+                element = DiscreteElementLine(loc, self.rho, area, delta_vec, 
+                                              self.line_radius)
+            else:
+                element = DiscreteElementPlate(loc, self.rho, area, n_cap)
             self.elements.append(element)
             
     
@@ -912,8 +984,12 @@ class NetworkElementPipe(NetworkElement):
         self.radius = radius
         self.loc_end = np.array(loc_end)
         self.half_width = radius  # Distance from the axis to the edge
+        self.line_radius = radius
         
-    def discretise(self, size):
+    def discretise(self, size, lines=False):
+        """ size: Size of the discrete elements (m)
+            lines: True: Use line elements instead of circular plates
+        """
         NetworkElement.discretise(self)
         
         def perp_vec(vec): 
@@ -933,7 +1009,11 @@ class NetworkElementPipe(NetworkElement):
         area = 2*pi*self.radius*delta/2  # Plate has two sides so eq area halfed
         for i in range(0, n):
             loc = (self.loc + delta_vec/2) + delta_vec * i
-            element = DiscreteElementPlate(loc, self.rho, area, n_cap)
+            if lines:
+                element = DiscreteElementLine(loc, self.rho, area, delta_vec, 
+                                              self.line_radius)
+            else:
+                element = DiscreteElementPlate(loc, self.rho, area, n_cap)
             self.elements.append(element)
             
             
@@ -1119,10 +1199,11 @@ class Network:
         
     # Solution functions
     
-    def mesh_geometry(self, desc_size=0.2):
+    def mesh_geometry(self, desc_size=0.2, lines=False):
         """ Descretise geometry
         
             desc_size: Size of the discrete elements (m)
+            lines: True: Use line elements, see generate_model()
             Returns: Number of discrete elements
         """
         
@@ -1139,7 +1220,7 @@ class Network:
         owners = []
         for subnet_no, subnet in enumerate(self.elements):
             for element_no, element in enumerate(subnet):
-                element.discretise(element.size or desc_size)
+                element.discretise(element.size or desc_size, lines)
                 new_elements = element.get_discrete_elements()
                 discrete_elements += new_elements
                 owners += [(subnet_no, element_no)]*len(new_elements)
@@ -1226,19 +1307,26 @@ class Network:
         subnet_no, element_no = owner
         return self.elements[subnet_no][element_no]
             
-    def generate_model(self, desc_size=0.25, progress=None):
+    def generate_model(self, desc_size=0.25, progress=None, lines=False):
         """ Formulate system of equations
         
             desc_size: Size of the discrete elements (m)
             progress: Function to report progress. It is called with the part
                       done, from 0 to 1. To stop the calculation, raise an
                       exception in it.
+            lines: Shape of the elements of strips and rods
+                   False: Circular plates. The result depends on the element
+                          size. If the elements are made too small, the result
+                          becomes wrong again.
+                   True: Lines. The result settles to a fixed value as the
+                         elements are made smaller, and larger elements can be
+                         used.
         """
         
         if not self.elements[-1]:
             raise Exception('No problem geometry found')
         
-        self.mesh_geometry(desc_size)
+        self.mesh_geometry(desc_size, lines)
         
         n = len(self.discrete_elements)
         k = len(self.elements)
@@ -1491,14 +1579,21 @@ class Network:
         y = np.array(y, dtype=float)
         V = np.zeros(x.shape, dtype=self.I.dtype)
         
+        LOC = np.stack((x, y, np.zeros(x.shape)), axis=-1)  # z = 0 at surface
+        
         # Add up the potentials due to the current of each element
+        # Symmetry allows doubling of voltage on account of mirror geometry
         n = len(self.discrete_elements)
         for slno, element in enumerate(self.discrete_elements):
             (xe, ye, ze) = element.loc
-            # Distance of all points from the element; z = 0 at the surface
-            D = np.sqrt((x - xe)**2 + (y - ye)**2 + ze**2)
-            # Symmetry allows doubling of voltage on account of mirror geometry
-            coeff = self.rho/(4*pi*D) * 2
+            if isinstance(element, DiscreteElementLine) and element.length > abs(ze):
+                # A line longer than its depth is too close to the surface to be
+                # taken as a point, so use the exact potential
+                coeff = element.pot_coeff(LOC) * 2
+            else:
+                # Distance of all points from the element
+                D = np.sqrt((x - xe)**2 + (y - ye)**2 + ze**2)
+                coeff = self.rho/(4*pi*D) * 2
             V += self.I[slno] * coeff
             if progress is not None:
                 progress((slno+1)/n)

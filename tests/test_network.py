@@ -237,3 +237,61 @@ def test_maps_agree_with_the_potential_at_points():
         network.set_currents(currents)
         maps.append(network.surface_potential_map(x, y))
     assert maps[2] == pytest.approx(maps[0] + maps[1])
+
+
+def _line_model(build, size, current=1):
+    network = library.Network(100, current)
+    build(network)
+    network.generate_model_fast(size, lines=True)
+    network.solve_model()
+    return network
+
+
+@pytest.mark.parametrize('diameter', [.016, .05, .1])
+def test_line_sources_agree_with_the_rod_formula_at_any_size(diameter):
+    expected = library.resistance_pipe(100, 3, diameter)
+    for size in (1, .5, .25, .1, .05):
+        network = _line_model(lambda n: n.add_rod([0, 0, 0], diameter/2, 3), size)
+        assert network.V[0] == pytest.approx(expected, rel=.02)
+
+
+def test_line_sources_agree_with_the_strip_formula():
+    expected = library.resistance_strip(100, 20, .5, .05)
+    for size in (1, .5, .25, .1):
+        network = _line_model(lambda n: n.add_strip([0, 0, -.5], [20, 0, -.5], .05), size)
+        assert network.V[0] == pytest.approx(expected, rel=.03)
+
+
+def test_surface_potential_over_a_shallow_strip_is_even():
+    """Long elements near the surface are lines on the map too"""
+    network = _line_model(lambda n: n.add_strip([0, 0, -.1], [20, 0, -.1], .05), 1, 100)
+    v = network.surface_potential_map(np.arange(8, 12, .1), [0.0])[0]
+    assert v.max()/v.min() < 1.02
+    assert v.max() < network.V[0]
+
+
+def test_line_element_is_the_sum_of_points_along_it():
+    element = library.DiscreteElementLine([1, 2, -3], 100, .01, [.3, .4, -.5], .001)
+    s = (np.arange(20000) + .5)/20000 - .5
+    for mirror in (False, True):
+        flip = np.array([1, 1, -1 if mirror else 1])
+        places = (element.loc + s[:, None]*element.delta_vec)*flip
+        for point in ([1.1, 2, -3], [1.3, 2.4, -3.2], [3, 1, 0]):
+            expected = np.mean(100/(4*np.pi*np.linalg.norm(places - point, axis=1)))
+            assert element.pot_coeff(point, mirror) == pytest.approx(expected, rel=1e-6)
+
+
+def test_line_and_plate_elements_in_one_model():
+    def build(n):
+        n.add_rod([0, 0, 0], .008, 3)
+        n.add_plate([3, 0, -1], .6, .6)
+
+    network = _line_model(build, .3)
+    kinds = [type(element) for element in network.discrete_elements]
+    assert kinds == [library.DiscreteElementLine]*10 + [library.DiscreteElementPlate]*4
+    # The potential at an element is the voltage of the network
+    for element in (network.discrete_elements[0], network.discrete_elements[-1]):
+        assert network.get_point_potential(element.loc) == pytest.approx(network.V[0], rel=1e-9)
+    # Close to a rod it is that of a model with much smaller elements
+    coarse, fine = (_line_model(lambda n: n.add_rod([0, 0, 0], .008, 3), size) for size in (.3, .02))
+    assert coarse.get_point_potential([.1, 0, 0]) == pytest.approx(fine.get_point_potential([.1, 0, 0]), rel=.01)
