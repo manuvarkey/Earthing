@@ -295,3 +295,16 @@ def test_line_and_plate_elements_in_one_model():
     # Close to a rod it is that of a model with much smaller elements
     coarse, fine = (_line_model(lambda n: n.add_rod([0, 0, 0], .008, 3), size) for size in (.3, .02))
     assert coarse.get_point_potential([.1, 0, 0]) == pytest.approx(fine.get_point_potential([.1, 0, 0]), rel=.01)
+
+
+def test_mesh_data_by_electrode():
+    data = _two_networks().get_mesh()
+    assert set(data['id']) == {'mesh', 'rod'}
+    assert data['id'].count('rod') == 30   # its own element size
+    assert data['current'][data['subnet'] == 0].sum() == pytest.approx(1)
+    assert data['current'][data['subnet'] == 1].sum() == pytest.approx(0)
+    # Each element has the sides of its piece of the electrode
+    for name, (along, across), radius in zip(data['id'], data['sides'], data['line_radius']):
+        assert (across is None) == (name == 'rod')
+        if across is not None:
+            assert np.linalg.norm(across) == pytest.approx(.05) and along @ across == 0 and radius == .05/4

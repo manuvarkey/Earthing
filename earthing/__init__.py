@@ -898,6 +898,7 @@ class NetworkElement:
         self.elements = []
         self.size = None  # Element size of this electrode. None: size of model
         self.id = None  # Name given by the user, to identify the electrode
+        self.line_radius = None  # Set for strips and rods only
         
     def discretise(self):
         self.elements = []
@@ -943,6 +944,7 @@ class NetworkElementPlate(NetworkElement):
             for j in range(-nh, nh):
                 loc = (self.loc + delta_w/2 + delta_h/2) + delta_w*i + delta_h*j
                 element = DiscreteElementPlate(loc, self.rho, area, self.n_cap)
+                element.sides = (delta_h, delta_w)
                 self.elements.append(element)
 
 
@@ -966,6 +968,7 @@ class NetworkElementStrip(NetworkElement):
         delta = length/n
         delta_vec = (self.loc_end - self.loc)/length*delta
         n_cap = [0,0,1]
+        w_vec = np.cross(n_cap, delta_vec)/norm(delta_vec)*self.w  # Across strip
         area = self.w * norm(delta_vec)
         for i in range(0, n):
             loc = (self.loc + delta_vec/2) + delta_vec * i
@@ -974,6 +977,7 @@ class NetworkElementStrip(NetworkElement):
                                               self.line_radius)
             else:
                 element = DiscreteElementPlate(loc, self.rho, area, n_cap)
+            element.sides = (delta_vec, w_vec)
             self.elements.append(element)
             
     
@@ -1014,6 +1018,7 @@ class NetworkElementPipe(NetworkElement):
                                               self.line_radius)
             else:
                 element = DiscreteElementPlate(loc, self.rho, area, n_cap)
+            element.sides = (delta_vec, None)
             self.elements.append(element)
             
             
@@ -1396,6 +1401,34 @@ class Network:
     # The calculation above is already fast. The second name is kept so that
     # existing programs continue to work.
     generate_model_fast = generate_model
+        
+    def get_mesh(self):
+        """ Get the discrete elements, for display or for further calculations
+        
+            Returns: Dictionary with one entry for each element in each item
+                loc: Coordinates of the centre, array (n x 3)
+                subnet: Number of the subnet
+                electrode: Number of the electrode within the subnet
+                id: Name of the electrode
+                current: Current given off to soil (A). None if not solved.
+                sides: Two vectors along the sides of the piece of electrode.
+                       The second one is None for a rod.
+                line_radius: Radius of the strip or rod as a round conductor.
+                             None for a plate.
+        """
+        if not self.discrete_elements:
+            raise Exception('No model generated')
+            
+        electrodes = [self._get_electrode(owner) for owner in self.owners]
+        mesh = {}
+        mesh['loc'] = np.array([element.loc for element in self.discrete_elements])
+        mesh['subnet'] = np.array([subnet_no for subnet_no, element_no in self.owners])
+        mesh['electrode'] = np.array([element_no for subnet_no, element_no in self.owners])
+        mesh['id'] = [electrode.id for electrode in electrodes]
+        mesh['current'] = None if self.I is None else np.copy(self.I)
+        mesh['sides'] = [element.sides for element in self.discrete_elements]
+        mesh['line_radius'] = [electrode.line_radius for electrode in electrodes]
+        return mesh
         
     def solve_model(self):
         """ Solve system of equations
