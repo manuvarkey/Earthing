@@ -193,6 +193,27 @@ network.generate_model()
 network.solve_model()
 ```
 
+### Backfill around electrodes
+
+A rod in a hole filled with bentonite, conductive compound or concrete has a lower resistance. Give the resistivity and the outer radius of the material:
+
+```python
+from earthing import Network, trench_radius
+
+network = Network(rho=100.0, Ig=500.0)
+# Hole of 150 mm diameter with bentonite (about 2.5 ohm-m).
+network.add_rod((0.0, 0.0, -0.5), 0.008, 3.0, backfill_rho=2.5, backfill_radius=0.075)
+# Trench of 300 mm x 200 mm.
+network.add_strip((0.0, 0.0, -0.5), (10.0, 0.0, -0.5), 0.025,
+                  backfill_rho=2.5, backfill_radius=trench_radius(0.3, 0.2))
+network.generate_model()
+network.solve_model()
+```
+
+- The size of the hole matters more than the material, as long as the material has a much lower resistivity than the soil.
+- Use the resistivity that the material keeps over the years. IEEE 80 warns that bentonite can shrink away from the electrode in very dry soil.
+- The effect on a large grid is small.
+
 ### Check the current density of the electrodes
 
 If the current density at an electrode is too high, the soil around it dries out during the fault and its resistance rises. `current_density()` gives the value of each electrode, and `max_current_density()` the limit:

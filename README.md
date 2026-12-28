@@ -17,6 +17,7 @@ A python library for design of earthing networks in electrical substations.
 * Surface, touch and step potential formulae of ENA EREC S34 (P1-P7).
 * Electrode current density limits: ENA S34 C2 (default), IS 3043 and IEEE 142, and the current density of each electrode to compare with them.
 * Numerical earth network calculations using boundary discretisation method, validated against the EPRI results of IEEE 80 Annex B Examples 1-4 and the CDEGS results of IEEE 80-2013 Annex H Grids 1 and 2.
+* Electrodes in bentonite, conductive compound or concrete.
 * Several separate earth networks in one model, with the resistance of each and the effect of one on another.
 * Change the currents without solving the model again. Currents can have a phase angle.
 * Line or circular plate elements for strips and rods, with smaller elements for short electrodes.
@@ -102,7 +103,7 @@ Two cases now give an error instead of a wrong result:
 
 ## Validation
 
-`validation/` checks the package against worked examples and tables of IEEE Std 80-2000 and 80-2013, ENA EREC S34, ENA TS 41-24, IS 3043:2018 and 2026, and IEEE Std 142 (275 cases). Run:
+`validation/` checks the package against worked examples and tables of IEEE Std 80-2000 and 80-2013, ENA EREC S34, ENA TS 41-24, IS 3043:2018 and 2026, and IEEE Std 142 (277 cases). Run:
 
 ```bash
 python3 validation/run_validation.py

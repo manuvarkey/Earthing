@@ -1069,6 +1069,14 @@ def _default_resistance(build=None):
     return n.V[0] / n.Ig[0]
 
 
+def _backfill_resistance(rho_shell, diameter):
+    n = e.Network(100, 1)
+    n.add_rod([0, 0, 0], 0.008, 3, backfill_rho=rho_shell, backfill_radius=diameter / 2)
+    n.generate_model()
+    n.solve_model()
+    return n.V[0]
+
+
 def _annex_h_worst_touch(with_rods):
     """Highest touch voltage in the corner mesh, on a grid of 0.2 m"""
     points = [0.2 * i for i in range(1, 70)]
@@ -1452,6 +1460,17 @@ def _numerical_cases() -> List[Case]:
             "Network.get_point_potential",
             (lambda point=point: _touch_percent(_s34_network(), *point)), ref, "%",
             rtol=None, kind=NUMERICAL, note=s34 + extra))
+
+    # Rod with a shell of concrete or bentonite, IEEE 80 Eq. (58)
+    for rho_shell, diameter in ((60, 0.25), (2.5, 0.15)):
+        cases.append(Case(
+            "NUM-backfill-{}ohm.m".format(rho_shell), IEEE80, "14.6, Eq. (58)",
+            "Network: 3 m x 16 mm rod in a {} mm shell of {} ohm-m, rho = 100".format(
+                round(1000 * diameter), rho_shell),
+            "Network.add_rod", (lambda a=rho_shell, b=diameter: _backfill_resistance(a, b)),
+            (rho_shell * log(diameter / 0.016) + 100 * (log(8 * 3 / diameter) - 1)) / (2 * pi * 3),
+            "ohm", rtol=0.02, kind=NUMERICAL,
+            note="Both leave out the ends of the shell, so this does not check their effect."))
 
     # Defaults of generate_model(), without any argument
     for name, desc, build, ref, tol in (

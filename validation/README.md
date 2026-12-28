@@ -2,7 +2,7 @@
 
 This folder checks the `earthing` package against worked examples, tables and formulas from published earthing standards.
 
-**Current status:** 275 cases, 252 pass, 0 fail, 23 informational. See [report.md](report.md) for every case.
+**Current status:** 277 cases, 254 pass, 0 fail, 23 informational. See [report.md](report.md) for every case.
 
 ## Quick start
 
@@ -106,6 +106,8 @@ For Example 4, IEEE 80 does not say which corner EPRI used, so the largest over 
 | Strip, 20 m at 0.5 m | IEEE 142 | 0.2 m | +1.7 % |
 | Surface potential 1 m, 9 m, 50 m from a rod | ENA S34 P6.2 | 0.05 m | −2.6 %, −0.2 %, 0.0 % |
 | Two sub-networks (`add_subnet`) | IEEE 142 two-rod formula | 0.05 m | −0.1 % |
+| 3 m rod in concrete, 60 Ω·m, 250 mm | IEEE 80 Eq. (58) | default | −0.2 % |
+| 3 m rod in bentonite, 2.5 Ω·m, 150 mm | IEEE 80 Eq. (58) | default | −1.0 % |
 
 #### Line elements (`lines=True`)
 
@@ -189,6 +191,7 @@ Example 3 is outside the tolerance of ±10 %. The tolerance was not changed, and
 
 ### Not checked
 
+- Backfill (`backfill_rho`): the effect of its ends. IEEE 80 Eq. (58) leaves them out too.
 - ENA S34 P3 and P5: S34 has no worked examples, so only the formulas as printed are checked.
 - `e_mesh_step` for irregular grids other than L-shapes: IEEE 80 has no worked example.
 - Solver step voltage for IEEE 80 Example 1: IEEE 80 gives no EPRI value for it.

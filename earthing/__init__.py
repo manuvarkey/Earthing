@@ -39,7 +39,7 @@ __all__ = ["Network",
            "e_step_external", "surface_potential_hemisphere",
            "surface_potential_rod", "surface_potential_grid",
            "contour_distance", "touch_limit_ts4124", "step_limit_ts4124",
-           "touch_limit_is3043",
+           "touch_limit_is3043", "trench_radius",
            "fault_current", "max_current_density", "current_ratio",
            "resistance_parallel", "rectangle", "points_in_polygon"]
 
@@ -701,6 +701,15 @@ def rectangle(loc, x_l, y_l):
     x,y = loc
     return ((x,y), (x+x_l, y), (x+x_l, y+y_l), (x, y+y_l), (x,y))
 
+def trench_radius(width, height):
+    """ Radius of a round backfill with the same area as a rectangular trench
+        Use it as backfill_radius of a strip. It is slightly on the safe side: 
+        no shape of the same area has a higher resistance than the round one.
+        
+        width, height: Size of the backfilled part of the trench (m)
+    """
+    return sqrt(width*height/pi)
+
 def points_in_polygon(points, polygon, tol=1e-9):
     """ Find which points are inside a polygon or on its edge
 
@@ -744,6 +753,7 @@ class DiscreteElement:
     def __init__(self, loc, rho):
         self.loc = np.array(loc)
         self.rho = rho
+        self.backfill_resistance = 0  # Between metal and soil (ohm)
         
     def pot_coeff_self(self):
         """ Function to compute self potencial coefficient
@@ -945,7 +955,50 @@ class NetworkElement:
         self.id = None  # Name given by the user, to identify the electrode
         self.line_radius = None  # Set for strips and rods only
         self.extent = None  # Length to which min_pieces applies
+        self.backfill_rho = None  # Resistivity of the backfill, if any
+        self.backfill_radius = None
         self.is_round = False  # True: strip which stands for a round conductor
+        
+    def set_backfill(self, rho, radius):
+        """ Surround the strip or rod with a round backfill
+        
+            rho: Resistivity of the backfill material (ohm-m). None: no backfill
+            radius: Radius of the backfill (m)
+        """
+        if rho is None and radius is None:
+            return
+        if rho is None or radius is None:
+            raise ValueError('backfill_rho and backfill_radius are both required')
+        if rho <= 0:
+            raise ValueError('backfill_rho must be positive')
+        if radius <= self.half_width:
+            raise ValueError('The backfill must be larger than the electrode')
+        self.backfill_rho = rho
+        self.backfill_radius = radius
+        self.half_width = radius  # The backfill is now the edge of the electrode
+        
+    def get_soil_radius(self):
+        """ Radius at which the current of a strip or rod enters the soil """
+        return self.backfill_radius or self.line_radius
+        
+    def add_backfill(self, element, length):
+        """ Include the backfill in a line element of the given length
+        
+            The element already has the radius of the backfill, so that the
+            soil starts at the outside of the backfill. The current also has to
+            pass the backfill itself. It flows outwards from the conductor, with
+            radius r, to the outside of the backfill, with radius R. The
+            resistance of this ring is
+            
+                rho_backfill/(2*pi*length) * log(R/r)
+        """
+        if self.backfill_radius is None:
+            return
+        r = self.line_radius
+        R = self.backfill_radius
+        element.backfill_resistance = self.backfill_rho/(2*pi*length)*log(R/r)
+        element.area = pi*R*length  # Half of the round surface, as for a rod
+        element.surface = 2*pi*R*length
         
     def get_size(self, size, min_pieces=None, lines=False):
         """ Find the element size to be used for this electrode
@@ -969,7 +1022,7 @@ class NetworkElement:
         else:
             # Do not go below twice the radius of the conductor. Elements shorter
             # than the radius would count as lying on top of each other.
-            least_size = max(self.extent/min_pieces, 2*self.line_radius)
+            least_size = max(self.extent/min_pieces, 2*self.get_soil_radius())
         return min(size, least_size)
         
     def discretise(self):
@@ -1054,11 +1107,12 @@ class NetworkElementStrip(NetworkElement):
             loc = (self.loc + delta_vec/2) + delta_vec * i
             if lines:
                 element = DiscreteElementLine(loc, self.rho, area, delta_vec, 
-                                              self.line_radius)
+                                              self.get_soil_radius())
             else:
                 element = DiscreteElementPlate(loc, self.rho, area, n_cap)
             element.sides = (delta_vec, w_vec)
             element.surface = surface
+            self.add_backfill(element, delta)
             self.elements.append(element)
             
     
@@ -1097,11 +1151,12 @@ class NetworkElementPipe(NetworkElement):
             loc = (self.loc + delta_vec/2) + delta_vec * i
             if lines:
                 element = DiscreteElementLine(loc, self.rho, area, delta_vec, 
-                                              self.line_radius)
+                                              self.get_soil_radius())
             else:
                 element = DiscreteElementPlate(loc, self.rho, area, n_cap)
             element.sides = (delta_vec, None)
             element.surface = 2*area  # Round surface of the rod
+            self.add_backfill(element, delta)
             self.elements.append(element)
             
             
@@ -1221,7 +1276,7 @@ class Network:
         self.clear_model()
 
     def add_strip(self, loc_start, loc_end, w, size=None, id=None, 
-                  is_round=False):
+                  is_round=False, backfill_rho=None, backfill_radius=None):
         """ Add strip element
         
             loc_start: Start coordinates of strip
@@ -1233,15 +1288,22 @@ class Network:
                       twice its diameter. Its current density is then found
                       with the surface of the round conductor. Other results
                       do not change.
+            backfill_rho: Resistivity of the material around the electrode, for
+                          example bentonite or concrete (ohm-m). Needs line
+                          elements, see generate_model(). None: soil only
+            backfill_radius: Outer radius of this material (m). For a trench use
+                             trench_radius().
         """
         element = NetworkElementStrip(np.array(loc_start), 
                                       self.rho, w, np.array(loc_end))
         element.is_round = is_round
+        element.set_backfill(backfill_rho, backfill_radius)
         element.size = size
         element.id = id
         self.elements[-1].append(element)
         
-    def add_rod(self, loc, radius, length, size=None, id=None):
+    def add_rod(self, loc, radius, length, size=None, id=None, 
+                backfill_rho=None, backfill_radius=None):
         """ Add a vertical rod/ pipe element
         
             loc: Coordinates of pipe (z coordinate defines the rod top)
@@ -1249,16 +1311,19 @@ class Network:
             length: Rod length
             size: Element size for this electrode (default: size of the model)
             id: Name to identify this electrode in results and errors
+            backfill_rho, backfill_radius: Material around the rod and radius of
+                                           the hole, see add_strip()
         """
         loc_start = np.array(loc)
         loc_end = np.array(loc) + np.array([0,0,-length])
         element = NetworkElementPipe(loc_start, self.rho, radius, loc_end)
+        element.set_backfill(backfill_rho, backfill_radius)
         element.size = size
         element.id = id
         self.elements[-1].append(element)
     
     def add_mesh(self, loc, Lx, Ly, Nx, Ny, w, size=None, id=None, 
-                 is_round=False):
+                 is_round=False, backfill_rho=None, backfill_radius=None):
         """ Add a uniform mesh earthing grid
         
             loc: Start coordinates of grid
@@ -1270,6 +1335,8 @@ class Network:
             size: Element size for the mesh (default: size of the model)
             id: Name to identify the mesh in results and errors
             is_round: True: Round conductors, see add_strip()
+            backfill_rho, backfill_radius: Material around the conductors, see
+                                           add_strip()
         """
         if Nx < 2 or Ny < 2:
             raise ValueError('A mesh needs at least 2 conductors in each direction')
@@ -1278,12 +1345,14 @@ class Network:
         for i in range(Nx):
             loc_start = np.array(loc) + np.array([0, i*Ly/(Nx-1), 0])
             loc_end = loc_start + np.array([Lx, 0, 0])
-            self.add_strip(loc_start, loc_end, w, size, id, is_round)
+            self.add_strip(loc_start, loc_end, w, size, id, is_round, 
+                           backfill_rho, backfill_radius)
         # Conductors along y, spaced evenly along x
         for i in range(Ny):
             loc_start = np.array(loc) + np.array([i*Lx/(Ny-1), 0, 0])
             loc_end = loc_start + np.array([0, Ly, 0])
-            self.add_strip(loc_start, loc_end, w, size, id, is_round)
+            self.add_strip(loc_start, loc_end, w, size, id, is_round, 
+                           backfill_rho, backfill_radius)
         # All conductors of the mesh get the same element size
         for element in self.elements[-1][-(Nx+Ny):]:
             element.extent = min(Lx, Ly)
@@ -1332,6 +1401,8 @@ class Network:
         owners = []
         for subnet_no, subnet in enumerate(self.elements):
             for element_no, element in enumerate(subnet):
+                if element.backfill_radius and not lines:
+                    raise ValueError('Electrodes with backfill need lines=True')
                 size = element.get_size(desc_size, min_pieces, lines)
                 element.discretise(size, lines)
                 new_elements = element.get_discrete_elements()
@@ -1491,6 +1562,8 @@ class Network:
         # A1 - P(n x n)
         # Pij is the potential at element i when element j gives off 1 A.
         # Pij' is the same for the mirror image of element j.
+        # An element with backfill also has the voltage across the backfill,
+        # which depends on its own current only. It is added to Pii.
         
         # Form location array
         LOC = np.zeros((n,3))
@@ -1502,6 +1575,8 @@ class Network:
         for slno, element in enumerate(self.discrete_elements):
             self.A[0:n, slno] = element.pot_coeff(LOC) \
                                 + element.pot_coeff(LOC, mirror=True)
+            # The metal is at a higher voltage than the soil around the backfill
+            self.A[slno, slno] += element.backfill_resistance
             if progress is not None:
                 progress((slno+1)/n)
         
@@ -1536,7 +1611,10 @@ class Network:
                              None for a plate.
                 surface: Surface in contact with soil (m2). Both faces of a
                          strip or plate, and the round surface of a rod or
-                         round conductor. Ends and edges are left out.
+                         round conductor. Ends and edges are left out. With
+                         backfill it is the outside of the backfill.
+                backfill_radius: Outer radius of the backfill (m). None if there
+                                 is no backfill.
         """
         if not self.discrete_elements:
             raise Exception('No model generated')
@@ -1550,6 +1628,7 @@ class Network:
         mesh['current'] = None if self.I is None else np.copy(self.I)
         mesh['sides'] = [element.sides for element in self.discrete_elements]
         mesh['line_radius'] = [electrode.line_radius for electrode in electrodes]
+        mesh['backfill_radius'] = [electrode.backfill_radius for electrode in electrodes]
         mesh['surface'] = np.array([element.surface for element in self.discrete_elements])
         return mesh
         

@@ -17,7 +17,7 @@ from earthing import (
     e_step_external, surface_potential_hemisphere,
     surface_potential_rod, surface_potential_grid,
     contour_distance, touch_limit_ts4124, step_limit_ts4124,
-    touch_limit_is3043,
+    touch_limit_is3043, trench_radius,
     fault_current, max_current_density, current_ratio,
     resistance_parallel, rectangle,
 )
@@ -283,6 +283,10 @@ Creates a closed rectangular polygon.
 - `y_l` (`float`): rectangle width along Y, m.
 - Returns: tuple of five `(x, y)` vertices; the final vertex repeats the first to close the polygon.
 
+### `trench_radius(width, height)`
+
+Radius of a round backfill with the same area as a rectangular trench, for use as `backfill_radius` of a strip. `width` and `height` are the size of the backfilled part, m. The result is slightly on the safe side.
+
 ### `points_in_polygon(points, polygon, tol=1e-9)`
 
 Finds which points are inside a polygon or on its edge.
@@ -307,9 +311,9 @@ Creates a numerical earth-network model.
 | --- | --- | --- |
 | `clear_model()` | none | Clears discretised geometry, matrices, and calculated solution state. |
 | `add_subnet(Ig)` | `Ig`: current injection, A | Adds a subnet with its own current injection. |
-| `add_strip(loc_start, loc_end, w, size=None, id=None, is_round=False)` | start/end 3D coordinates; strip width `w`, m (twice the diameter for a round conductor); `size`, `id`, `is_round`: see below | Adds a horizontal or sloping strip electrode between two coordinates. |
-| `add_rod(loc, radius, length, size=None, id=None)` | top coordinate; rod radius and length, m | Adds a vertical rod extending down from `loc`. |
-| `add_mesh(loc, Lx, Ly, Nx, Ny, w, size=None, id=None, is_round=False)` | origin; X/Y dimensions; conductor counts (at least 2 each); strip width, m (twice the diameter for a round conductor) | Adds a uniform rectangular mesh. |
+| `add_strip(loc_start, loc_end, w, size=None, id=None, is_round=False, backfill_rho=None, backfill_radius=None)` | start/end 3D coordinates; strip width `w`, m (twice the diameter for a round conductor); `size`, `id`, `is_round`, `backfill_...`: see below | Adds a horizontal or sloping strip electrode between two coordinates. |
+| `add_rod(loc, radius, length, size=None, id=None, backfill_rho=None, backfill_radius=None)` | top coordinate; rod radius and length, m | Adds a vertical rod extending down from `loc`. |
+| `add_mesh(loc, Lx, Ly, Nx, Ny, w, size=None, id=None, is_round=False, backfill_rho=None, backfill_radius=None)` | origin; X/Y dimensions; conductor counts (at least 2 each); strip width, m (twice the diameter for a round conductor) | Adds a uniform rectangular mesh. |
 | `add_plate(loc, w, h, n_cap=[1,0,0], h_cap=[0,0,1], size=None, id=None)` | position; width/height; optional normal and height direction vectors | Adds a plate electrode. |
 | `mesh_geometry(desc_size=0.5, lines=True, min_pieces=10)` | element size, m; use line elements; least number of elements | Divides the electrodes into elements and returns the number of elements. Where two elements lie on top of each other, as at the crossing of two strips, only one is used. |
 | `generate_model(desc_size=0.5, progress=None, lines=True, min_pieces=10)` | element size, m; progress function; use line elements; least number of elements | Builds the system of equations. |
@@ -322,6 +326,7 @@ The geometry methods add elements to the current subnet. Call `add_subnet()` bef
 - `size`: element size for this electrode, m. If not given, the element size of the model is used.
 - `id`: a name for the electrode. It is shown in the results of `get_mesh()` and in errors.
 - `is_round`: `True` if the strip stands for a round conductor. `w` is still twice the diameter. The current density is then found with the surface of the round conductor. Other results do not change.
+- `backfill_rho`, `backfill_radius`: resistivity (ohm-m) and outer radius (m) of a material around the electrode, such as bentonite, conductive compound or concrete. Give both or none. It needs `lines=True`. The ends of the backfill are left out. Current density is given at the outside of the backfill, where the soil starts.
 - `progress`: a function that is called during the calculation with the part done, from 0 to 1. To stop the calculation, raise an exception in it.
 - `lines`: `True` (default) divides strips and rods into lines, `False` into circular plates. With lines, the result settles to a fixed value as the elements are made smaller. See [Choosing the solver step size](../validation/README.md#choosing-the-solver-step-size).
 - `min_pieces`: least number of elements along an electrode, or along the shorter side of a plate or mesh. Short electrodes get smaller elements, long ones do not change. It is used for plates, and for strips and rods with `lines=True`. An electrode with its own `size` keeps it. It does not make an element shorter than twice the radius of the conductor. `None` uses `desc_size` for all electrodes.
@@ -332,7 +337,7 @@ The geometry methods add elements to the current subnet. Call `add_subnet()` bef
 | --- | --- | --- |
 | `get_resistance()` | none | Returns the voltage divided by the current of each subnet, rounded to 3 decimal places. With more than one subnet, the voltage includes the effect of the other subnets. Use `resistance_matrix()` to get the resistance of each subnet alone. |
 | `resistance_matrix()` | none | Returns the resistances as a matrix. `R[i, i]` is the resistance of subnet i to remote earth. `R[i, j]` is the voltage of subnet i when 1 A flows into subnet j (transfer resistance). |
-| `get_mesh()` | none | Returns the position, current, electrode and shape of each element, for drawings or further calculations. The result is a dictionary with the items `loc`, `subnet`, `electrode`, `id`, `current`, `sides`, `line_radius` and `surface`. |
+| `get_mesh()` | none | Returns the position, current, electrode and shape of each element, for drawings or further calculations. The result is a dictionary with the items `loc`, `subnet`, `electrode`, `id`, `current`, `sides`, `line_radius`, `backfill_radius` and `surface`. |
 | `current_density()` | none | Returns the current, the surface and the current density of each electrode, to compare with `max_current_density()`. The result is a dictionary with the items `subnet`, `electrode`, `id`, `current`, `surface`, `density` and `highest`. `density` is the average over the electrode, A/m². `highest` is the highest value of one element; it depends on the element size and is for information only. |
 | `gpr()` | none | Returns ground potential rise for each subnet, rounded to 3 decimal places. |
 | `get_point_potential(loc)` | `loc`: 3D coordinate, m | Calculates potential at the specified point. |

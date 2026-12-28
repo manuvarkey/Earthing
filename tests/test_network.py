@@ -530,3 +530,51 @@ def test_short_and_thick_electrodes_keep_all_elements():
         assert network.mesh_geometry() == count
         assert network.get_mesh()['surface'].sum() == pytest.approx(
             {3: 2*np.pi*.1*.6, 8: 2*.1*.4}[count])
+
+
+@pytest.mark.parametrize('rho_backfill', [.12, 2.5, 60, 100])
+@pytest.mark.parametrize('diameter', [.1, .25])
+def test_backfill_agrees_with_the_formula_of_ieee_80(rho_backfill, diameter):
+    """Eq. (58): rod of 3 m and 16 mm in a round shell"""
+    network = library.Network(100, 1)
+    network.add_rod([0, 0, 0], .008, 3, backfill_rho=rho_backfill, backfill_radius=diameter/2)
+    network.generate_model()
+    network.solve_model()
+    expected = (rho_backfill*np.log(diameter/.016) + 100*(np.log(8*3/diameter) - 1))/(2*np.pi*3)
+    assert network.V[0] == pytest.approx(expected, rel=.02)
+
+
+def test_backfill_like_the_soil_changes_little():
+    def resistance(**backfill):
+        network = library.Network(100, 1)
+        network.add_mesh([0, 0, -.5], 10, 10, 3, 3, .025, **backfill)
+        network.generate_model()
+        network.solve_model()
+        return network.V[0]
+
+    bare = resistance()
+    radius = library.trench_radius(.3, .2)
+    assert np.pi*radius**2 == pytest.approx(.3*.2)
+    assert resistance(backfill_rho=100, backfill_radius=radius) == pytest.approx(bare, rel=.01)
+    assert resistance(backfill_rho=2.5, backfill_radius=radius) < .95*bare
+
+
+def test_backfill_surface_and_errors():
+    network = library.Network(100, 1)
+    network.add_rod([0, 0, 0], .008, 3, backfill_rho=2.5, backfill_radius=.1, id='rod')
+    network.generate_model()
+    network.solve_model()
+    # The soil starts at the outside of the backfill
+    assert network.current_density()['surface'] == pytest.approx([2*np.pi*.1*3])
+    assert set(network.get_mesh()['backfill_radius']) == {.1}
+    with pytest.raises(ValueError):
+        network.generate_model(lines=False)
+    for backfill in ({'backfill_rho': 2.5}, {'backfill_radius': .1}, {'backfill_rho': 0, 'backfill_radius': .1},
+                     {'backfill_rho': 2.5, 'backfill_radius': .008}):
+        with pytest.raises(ValueError):
+            network.add_rod([5, 0, 0], .008, 3, **backfill)
+    # The backfill of two subnets must not touch
+    network.add_subnet(0)
+    network.add_rod([.15, 0, 0], .008, 3, backfill_rho=2.5, backfill_radius=.1)
+    with pytest.raises(library.ElectrodesTouchError):
+        network.generate_model()
