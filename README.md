@@ -15,7 +15,7 @@ A python library for design of earthing networks in electrical substations.
 * Mesh and step voltage for rectangular, L-shaped and irregular grids (IEEE 80), with perimeter or interior rods.
 * Permissible touch and step voltage: IEEE 80 (50 kg and 70 kg) and ENA TS 41-24 Tables 1 and 2.
 * Surface, touch and step potential formulae of ENA EREC S34 (P1-P7).
-* Electrode current density limits: ENA S34 C2 (default), IS 3043 and IEEE 142.
+* Electrode current density limits: ENA S34 C2 (default), IS 3043 and IEEE 142, and the current density of each electrode to compare with them.
 * Numerical earth network calculations using boundary discretisation method, validated against the EPRI results of IEEE 80 Annex B Examples 1-4 and the CDEGS results of IEEE 80-2013 Annex H Grids 1 and 2.
 * Several separate earth networks in one model, with the resistance of each and the effect of one on another.
 * Change the currents without solving the model again. Currents can have a phase angle.

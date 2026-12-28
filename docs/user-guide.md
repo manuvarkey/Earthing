@@ -180,6 +180,28 @@ network.generate_model()
 network.solve_model()
 ```
 
+### Check the current density of the electrodes
+
+If the current density at an electrode is too high, the soil around it dries out during the fault and its resistance rises. `current_density()` gives the value of each electrode, and `max_current_density()` the limit:
+
+```python
+from earthing import Network, max_current_density
+
+network = Network(rho=100.0, Ig=500.0)
+# Round conductor of 10 mm: the width is twice the diameter.
+network.add_mesh((0.0, 0.0, -0.5), 10.0, 10.0, 3, 3, 0.02, id="grid", is_round=True)
+network.add_rod((0.0, 0.0, -0.5), 0.008, 3.0, id="rod")
+network.generate_model(0.5, lines=True)
+network.solve_model()
+
+limit = max_current_density(rho=100.0, t=1.0)
+result = network.current_density()
+for name, density in zip(result["id"], result["density"]):
+    print(name, round(density, 1), "A/m2", "OK" if density <= limit else "too high")
+```
+
+Set `is_round=True` for round conductors. Without it, the surface of a flat strip is used, and the density comes out 21 % too low.
+
 ### Multiple current-injection subnets
 
 Use `add_subnet(Ig)` to add another subnet and its current injection before adding that subnet's geometry. The `+` operator also combines two `Network` objects. Each subnet is assigned its own potential in the solved model.

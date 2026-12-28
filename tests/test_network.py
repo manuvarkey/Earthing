@@ -336,3 +336,45 @@ def test_mesh_voltage_of_a_subnet_below_the_ground_around_it():
     value = network.mesh_voltage(library.rectangle((9, 4), 2, 2), mesh_no=4, subnet=1)[1]
     x, y = np.linspace(9, 11, 9), np.linspace(4.25, 6, 8)
     assert value == pytest.approx(network.touch_voltage_map(x, y, subnet=1).max(), rel=.02)
+
+
+def test_current_density_of_each_electrode():
+    def build(n):
+        n.add_strip([0, 0, -.5], [10, 0, -.5], .04, id='strip')
+        n.add_strip([0, 5, -.5], [10, 5, -.5], .04, id='round', is_round=True)
+        n.add_rod([0, 10, -.5], .01, 3, id='rod')
+        n.add_plate([10, 10, -1], .6, .5, id='plate')
+
+    for lines in (False, True):
+        network = library.Network(100, 100)
+        build(network)
+        network.generate_model(.25, lines=lines)
+        network.solve_model()
+        data = network.current_density()
+        assert data['id'] == ['strip', 'round', 'rod', 'plate']
+        assert data['current'].sum() == pytest.approx(100)
+        # Both faces, or the round surface: the round conductor has a diameter of 20 mm
+        assert data['surface'] == pytest.approx([2*.04*10, np.pi*.02*10, np.pi*.02*3, 2*.6*.5])
+        assert data['density'] == pytest.approx(data['current']/data['surface'])
+        assert np.all(data['highest'] >= data['density'])
+        # The size of the current counts, also with a phase angle
+        network.set_currents([-60 + 80j])
+        assert network.current_density()['density'] == pytest.approx(data['density'])
+
+
+def test_round_conductor_changes_the_surface_only():
+    networks = [_line_model(lambda n: n.add_mesh([0, 0, -.5], 10, 10, 3, 3, .02, is_round=is_round), .5)
+                for is_round in (False, True)]
+    assert networks[0].V == pytest.approx(networks[1].V, rel=1e-12)
+    flat, curved = (network.current_density()['density'] for network in networks)
+    assert curved == pytest.approx(flat*4/np.pi)
+
+
+def test_current_density_of_an_electrode_on_another_one():
+    def build(n):
+        n.add_rod([0, 0, 0], .008, 3, id='first')
+        n.add_rod([0, 0, 0], .008, 3, id='second')
+
+    data = _line_model(build, .3).current_density()
+    assert sorted(data['current']) == pytest.approx([0, 1])
+    assert min(data['density']) == 0 and np.all(np.isfinite(data['highest']))

@@ -899,6 +899,7 @@ class NetworkElement:
         self.size = None  # Element size of this electrode. None: size of model
         self.id = None  # Name given by the user, to identify the electrode
         self.line_radius = None  # Set for strips and rods only
+        self.is_round = False  # True: strip which stands for a round conductor
         
     def discretise(self):
         self.elements = []
@@ -945,6 +946,7 @@ class NetworkElementPlate(NetworkElement):
                 loc = (self.loc + delta_w/2 + delta_h/2) + delta_w*i + delta_h*j
                 element = DiscreteElementPlate(loc, self.rho, area, self.n_cap)
                 element.sides = (delta_h, delta_w)
+                element.surface = 2*area  # Both faces of the plate
                 self.elements.append(element)
 
 
@@ -970,6 +972,11 @@ class NetworkElementStrip(NetworkElement):
         n_cap = [0,0,1]
         w_vec = np.cross(n_cap, delta_vec)/norm(delta_vec)*self.w  # Across strip
         area = self.w * norm(delta_vec)
+        if self.is_round:
+            # The strip is twice as wide as the diameter of the conductor
+            surface = pi * self.w/2 * norm(delta_vec)
+        else:
+            surface = 2*area  # Both faces of the strip
         for i in range(0, n):
             loc = (self.loc + delta_vec/2) + delta_vec * i
             if lines:
@@ -978,6 +985,7 @@ class NetworkElementStrip(NetworkElement):
             else:
                 element = DiscreteElementPlate(loc, self.rho, area, n_cap)
             element.sides = (delta_vec, w_vec)
+            element.surface = surface
             self.elements.append(element)
             
     
@@ -1019,6 +1027,7 @@ class NetworkElementPipe(NetworkElement):
             else:
                 element = DiscreteElementPlate(loc, self.rho, area, n_cap)
             element.sides = (delta_vec, None)
+            element.surface = 2*area  # Round surface of the rod
             self.elements.append(element)
             
             
@@ -1137,7 +1146,8 @@ class Network:
         self.elements.append([])
         self.clear_model()
 
-    def add_strip(self, loc_start, loc_end, w, size=None, id=None):
+    def add_strip(self, loc_start, loc_end, w, size=None, id=None, 
+                  is_round=False):
         """ Add strip element
         
             loc_start: Start coordinates of strip
@@ -1145,9 +1155,14 @@ class Network:
             w: Strip width. For a round conductor, use twice its diameter.
             size: Element size for this electrode (default: size of the model)
             id: Name to identify this electrode in results and errors
+            is_round: True: The strip stands for a round conductor, and w is
+                      twice its diameter. Its current density is then found
+                      with the surface of the round conductor. Other results
+                      do not change.
         """
         element = NetworkElementStrip(np.array(loc_start), 
                                       self.rho, w, np.array(loc_end))
+        element.is_round = is_round
         element.size = size
         element.id = id
         self.elements[-1].append(element)
@@ -1168,7 +1183,8 @@ class Network:
         element.id = id
         self.elements[-1].append(element)
     
-    def add_mesh(self, loc, Lx, Ly, Nx, Ny, w, size=None, id=None):
+    def add_mesh(self, loc, Lx, Ly, Nx, Ny, w, size=None, id=None, 
+                 is_round=False):
         """ Add a uniform mesh earthing grid
         
             loc: Start coordinates of grid
@@ -1179,6 +1195,7 @@ class Network:
             w: Strip width. For a round conductor, use twice its diameter.
             size: Element size for the mesh (default: size of the model)
             id: Name to identify the mesh in results and errors
+            is_round: True: Round conductors, see add_strip()
         """
         if Nx < 2 or Ny < 2:
             raise ValueError('A mesh needs at least 2 conductors in each direction')
@@ -1187,12 +1204,12 @@ class Network:
         for i in range(Nx):
             loc_start = np.array(loc) + np.array([0, i*Ly/(Nx-1), 0])
             loc_end = loc_start + np.array([Lx, 0, 0])
-            self.add_strip(loc_start, loc_end, w, size, id)
+            self.add_strip(loc_start, loc_end, w, size, id, is_round)
         # Conductors along y, spaced evenly along x
         for i in range(Ny):
             loc_start = np.array(loc) + np.array([i*Lx/(Ny-1), 0, 0])
             loc_end = loc_start + np.array([0, Ly, 0])
-            self.add_strip(loc_start, loc_end, w, size, id)
+            self.add_strip(loc_start, loc_end, w, size, id, is_round)
             
     def add_plate(self, loc, w, h, n_cap=[1,0,0], h_cap=[0,0,1], 
                   size=None, id=None):
@@ -1424,6 +1441,9 @@ class Network:
                        The second one is None for a rod.
                 line_radius: Radius of the strip or rod as a round conductor.
                              None for a plate.
+                surface: Surface in contact with soil (m2). Both faces of a
+                         strip or plate, and the round surface of a rod or
+                         round conductor. Ends and edges are left out.
         """
         if not self.discrete_elements:
             raise Exception('No model generated')
@@ -1437,6 +1457,7 @@ class Network:
         mesh['current'] = None if self.I is None else np.copy(self.I)
         mesh['sides'] = [element.sides for element in self.discrete_elements]
         mesh['line_radius'] = [electrode.line_radius for electrode in electrodes]
+        mesh['surface'] = np.array([element.surface for element in self.discrete_elements])
         return mesh
         
     def solve_model(self):
@@ -1540,6 +1561,55 @@ class Network:
             raise Exception('Model not solved')
             
         return np.round(self.V, 3)
+    
+    def current_density(self):
+        """ Find the current density at the surface of each electrode
+            Compare the density with max_current_density(). Above that limit the
+            soil can dry out during the fault, and the resistance rises.
+        
+            Returns: Dictionary with one entry for each electrode in each item.
+                     Each conductor of a mesh is one electrode.
+                subnet: Number of the subnet
+                electrode: Number of the electrode within the subnet
+                id: Name of the electrode
+                current: Current given off to soil (A)
+                surface: Surface in contact with soil (m2), see get_mesh()
+                density: Size of the current divided by the surface (A/m2).
+                         The formulae of the standards are for this average.
+                highest: Highest density of an element (A/m2). Current crowds
+                         at ends and edges, so this value depends on the 
+                         element size. For information only.
+        """
+        if self.X is None:
+            raise Exception('Model not solved')
+            
+        mesh = self.get_mesh()
+        element_density = np.abs(mesh['current'])/mesh['surface']
+        
+        items = ('subnet', 'electrode', 'id', 'current', 'surface', 'density', 
+                 'highest')
+        result = {item: [] for item in items}
+        for subnet_no, subnet in enumerate(self.elements):
+            for element_no, electrode in enumerate(subnet):
+                # Elements of this electrode. There are none if the electrode
+                # lies completely on another one. It then carries no current.
+                selected = (mesh['subnet'] == subnet_no) \
+                           & (mesh['electrode'] == element_no)
+                current = np.sum(mesh['current'][selected])
+                surface = np.sum(mesh['surface'][selected])
+                found = np.any(selected)
+                result['subnet'].append(subnet_no)
+                result['electrode'].append(element_no)
+                result['id'].append(electrode.id)
+                result['current'].append(current)
+                result['surface'].append(surface)
+                result['density'].append(np.abs(current)/surface if found else 0)
+                result['highest'].append(np.max(element_density[selected]) if found else 0)
+                
+        for item in items:
+            if item != 'id':
+                result[item] = np.array(result[item])
+        return result
     
     def get_point_potential(self, loc):
         """ Get potential at a fixed location

@@ -287,9 +287,9 @@ Creates a numerical earth-network model.
 | --- | --- | --- |
 | `clear_model()` | none | Clears discretised geometry, matrices, and calculated solution state. |
 | `add_subnet(Ig)` | `Ig`: current injection, A | Adds a subnet with its own current injection. |
-| `add_strip(loc_start, loc_end, w, size=None, id=None)` | start/end 3D coordinates; strip width `w`, m (twice the diameter for a round conductor); `size`, `id`: see below | Adds a horizontal or sloping strip electrode between two coordinates. |
+| `add_strip(loc_start, loc_end, w, size=None, id=None, is_round=False)` | start/end 3D coordinates; strip width `w`, m (twice the diameter for a round conductor); `size`, `id`, `is_round`: see below | Adds a horizontal or sloping strip electrode between two coordinates. |
 | `add_rod(loc, radius, length, size=None, id=None)` | top coordinate; rod radius and length, m | Adds a vertical rod extending down from `loc`. |
-| `add_mesh(loc, Lx, Ly, Nx, Ny, w, size=None, id=None)` | origin; X/Y dimensions; conductor counts (at least 2 each); strip width, m (twice the diameter for a round conductor) | Adds a uniform rectangular mesh. |
+| `add_mesh(loc, Lx, Ly, Nx, Ny, w, size=None, id=None, is_round=False)` | origin; X/Y dimensions; conductor counts (at least 2 each); strip width, m (twice the diameter for a round conductor) | Adds a uniform rectangular mesh. |
 | `add_plate(loc, w, h, n_cap=[1,0,0], h_cap=[0,0,1], size=None, id=None)` | position; width/height; optional normal and height direction vectors | Adds a plate electrode. |
 | `mesh_geometry(desc_size=0.2, lines=False)` | element size, m; use line elements | Divides the electrodes into elements and returns the number of elements. Where two elements lie on top of each other, as at the crossing of two strips, only one is used. |
 | `generate_model(desc_size=0.25, progress=None, lines=False)` | element size, m; progress function; use line elements | Builds the system of equations. |
@@ -301,6 +301,7 @@ The geometry methods add elements to the current subnet. Call `add_subnet()` bef
 
 - `size`: element size for this electrode, m. If not given, the element size of the model is used.
 - `id`: a name for the electrode. It is shown in the results of `get_mesh()` and in errors.
+- `is_round`: `True` if the strip stands for a round conductor. `w` is still twice the diameter. The current density is then found with the surface of the round conductor. Other results do not change.
 - `progress`: a function that is called during the calculation with the part done, from 0 to 1. To stop the calculation, raise an exception in it.
 - `lines`: `False` divides strips and rods into circular plates, `True` into lines. With lines, the result settles to a fixed value as the elements are made smaller. See [Choosing the solver step size](../validation/README.md#choosing-the-solver-step-size).
 
@@ -310,13 +311,14 @@ The geometry methods add elements to the current subnet. Call `add_subnet()` bef
 | --- | --- | --- |
 | `get_resistance()` | none | Returns the voltage divided by the current of each subnet, rounded to 3 decimal places. With more than one subnet, the voltage includes the effect of the other subnets. Use `resistance_matrix()` to get the resistance of each subnet alone. |
 | `resistance_matrix()` | none | Returns the resistances as a matrix. `R[i, i]` is the resistance of subnet i to remote earth. `R[i, j]` is the voltage of subnet i when 1 A flows into subnet j (transfer resistance). |
-| `get_mesh()` | none | Returns the position, current, electrode and shape of each element, for drawings or further calculations. The result is a dictionary with the items `loc`, `subnet`, `electrode`, `id`, `current`, `sides` and `line_radius`. |
+| `get_mesh()` | none | Returns the position, current, electrode and shape of each element, for drawings or further calculations. The result is a dictionary with the items `loc`, `subnet`, `electrode`, `id`, `current`, `sides`, `line_radius` and `surface`. |
+| `current_density()` | none | Returns the current, the surface and the current density of each electrode, to compare with `max_current_density()`. The result is a dictionary with the items `subnet`, `electrode`, `id`, `current`, `surface`, `density` and `highest`. `density` is the average over the electrode, A/m². `highest` is the highest value of one element; it depends on the element size and is for information only. |
 | `gpr()` | none | Returns ground potential rise for each subnet, rounded to 3 decimal places. |
 | `get_point_potential(loc)` | `loc`: 3D coordinate, m | Calculates potential at the specified point. |
 | `solve_surface_potential(grid=(20,20), xlim=(-20,20), ylim=(-20,20))` | grid point counts and X/Y limits, m | Calculates surface potential on a regular grid. |
 | `solve_surface_potential_fast(grid=(20,20), xlim=(-20,20), ylim=(-20,20), save_results=True)` | grid point counts, X/Y limits, save flag | Faster approximate surface-potential calculation. |
 | `surface_potential_map(x, y, progress=None)` | x coordinates of the grid columns and y coordinates of the grid rows, m | Returns the surface potential on a grid of points, as `V[row, column]`. |
-| `surface_potential_points(px, py, progress=None)` | coordinates of the points, m | Returns the surface potential at any points. |
+| `surface_potential_points(x, y, progress=None)` | coordinates of the points, m | Returns the surface potential at any points. |
 | `touch_voltage_map(x, y, subnet=0, potential=None)` | grid as above; number of the subnet; surface potential, if already calculated | Returns the voltage between the subnet and the ground surface. It is a touch voltage where a person at that point can touch metal connected to the subnet. |
 | `step_voltage_map(x, y, step_size=1.0, progress=None)` | grid as above, with equal spacing of not more than half a step; step size, m | Returns the highest voltage between each point and the points one step away, in 16 directions. |
 | `mesh_voltage(polygon_points, mesh_no=10, plot=False, plot_type='fill', levels=10, grid_spacing=1, subnet=0)` | polygon vertices; sampling density; plot controls; subnet index | Evaluates the highest mesh voltage within the polygon. |
