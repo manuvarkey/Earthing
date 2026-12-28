@@ -441,3 +441,54 @@ def test_permissible_touch_voltage_of_is3043():
     for arguments in ((0,), (-1,), (1, 'linear')):
         with pytest.raises(ValueError):
             limit(*arguments)
+
+
+FENCE = [(-1, -1), (11, -1), (11, 11), (-1, 11), (-1, -1)]
+
+
+def _mesh_and_fence_posts(n):
+    """Mesh, with the posts of a fence 1 m outside it as a subnet without current"""
+    n.add_mesh([0, 0, -.5], 10, 10, 3, 3, .02)
+    n.add_subnet(0)
+    places = {(x, y) for x in range(-1, 12, 3) for y in (-1, 11)}
+    for x, y in sorted(places | {(y, x) for x, y in places}):
+        n.add_rod([x, y, -.05], .008, .6, size=.1)
+
+
+def test_isolated_metal_against_its_posts():
+    network = _line_model(lambda n: n.add_mesh([0, 0, -.5], 10, 10, 3, 3, .02), .5, 400)
+    exact = _line_model(_mesh_and_fence_posts, .5, 400)
+    assert network.isolated_metal_voltage(FENCE) == pytest.approx(exact.V[1], rel=.05)
+    place, value = network.isolated_touch_voltage(FENCE)
+    # Highest value of the exact model within 1 m of the fence
+    x = np.round(np.arange(-2, 12.01, .1), 6)
+    xx, yy = np.meshgrid(x, x)
+    from_fence = np.abs(np.maximum(np.abs(xx - 5), np.abs(yy - 5)) - 6)
+    expected = exact.touch_voltage_map(x, x, subnet=1)[from_fence <= 1].max()
+    assert value == pytest.approx(expected, rel=.07)
+    assert np.max(np.abs(place - 5)) <= 7 + 1e-9
+
+
+def test_isolated_metal_voltage_is_the_average_along_it():
+    network = _line_model(lambda n: n.add_rod([0, 0, -.5], .008, 3), .3, 100)
+    # A long and a short side count by their length
+    points = [(1, 0), (9, 0), (9, 1)]
+    long_side, short_side = (network.isolated_metal_voltage(part) for part in (points[:2], points[1:]))
+    assert network.isolated_metal_voltage(points) == pytest.approx((8*long_side + short_side)/9)
+    # The size of the voltage counts, also with a phase angle
+    value = network.isolated_touch_voltage(points)[1]
+    network.set_currents([60 - 80j])
+    assert network.isolated_touch_voltage(points)[1] == pytest.approx(value, abs=.002)
+    with pytest.raises(ValueError):
+        network.isolated_metal_voltage([(1, 1), (1, 1)])
+
+
+def test_isolated_equipment_has_nobody_inside():
+    network = _line_model(lambda n: n.add_rod([1, 1, -.5], .008, 3), .3, 100)
+    box = library.rectangle((0, 0), 2, 2)
+    # The highest voltage is above the rod, in the middle of the box
+    place, value = network.isolated_touch_voltage(box)
+    assert place == pytest.approx([1, 1])
+    place, outside = network.isolated_touch_voltage(box, stand_inside=False)
+    assert outside < value
+    assert np.any(place < 0) or np.any(place > 2)

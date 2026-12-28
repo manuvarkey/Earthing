@@ -248,6 +248,29 @@ After `generate_model()` and `solve_model()`:
 - `plot_surface_potential(...)` plots previously calculated surface-potential data.
 - `plot_geometry_3d(...)` displays the electrode geometry and optional solution information.
 
+### Metal without an earth connection
+
+A fence or a metal frame that stands on the ground, but is not connected to an electrode, still takes a voltage from the ground under it. This voltage is estimated as the average surface potential along the metal:
+
+```python
+from earthing import Network, rectangle
+
+network = Network(rho=100.0, Ig=400.0)
+network.add_mesh((0.0, 0.0, -0.5), 10.0, 10.0, 3, 3, 0.02)
+network.generate_model(0.5, lines=True)
+network.solve_model()
+
+fence = rectangle((-1.0, -1.0), 12.0, 12.0)   # 1 m outside the mesh
+print(network.isolated_metal_voltage(fence))
+location, voltage = network.isolated_touch_voltage(fence)
+```
+
+This is an estimate. Compared with models in which each fence post is an electrode, the touch voltage was between 4 % low and 14 % high. If the result is near the limit, add the posts as rods of a subnet without current, and use `touch_voltage_map(..., subnet=1)`.
+
+Use it for metal that is connected over its whole length and stands on the ground at regular distances. Calculate insulated sections of a fence one by one. For equipment, set `stand_inside=False`.
+
+### Plots
+
 The plotting methods use Matplotlib. Surface-potential calculation methods populate data used by the plotting routines; see the API reference for arguments and defaults.
 
 ## 6. Choosing a calculation method

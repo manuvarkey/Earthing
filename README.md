@@ -21,6 +21,7 @@ A python library for design of earthing networks in electrical substations.
 * Change the currents without solving the model again. Currents can have a phase angle.
 * Choice of circular plate or line elements for strips and rods, with smaller elements for short electrodes if wanted.
 * Surface potential, touch voltage and step voltage on a grid of points, for use in other programs.
+* Touch voltage at metal without an earth connection, such as a fence (estimate).
 * 3D plotting of electrode geometry used for design.
 * 3D plotting of current density distribution for the earth network.
 * 2D/3D plotting of surface potential distribution.

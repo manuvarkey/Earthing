@@ -1822,6 +1822,93 @@ class Network:
             potential = self.surface_potential_map(x, y)
         return np.abs(self.V[subnet] - potential)
         
+    def isolated_metal_voltage(self, points, spacing=0.1):
+        """ Estimate the voltage of metal which is not connected to an electrode
+            Examples are a fence or the frame of equipment standing on the
+            ground without an earth connection.
+        
+            The metal gives off no current in total. Its voltage is thus between
+            the highest and lowest potential of the ground under it. The average
+            of the surface potential along the metal is used.
+            
+            points: Corner points (x, y) of the metal. Repeat the first point at
+                    the end if the metal is closed, as in rectangle().
+            spacing: Distance between the points used for the average (m)
+            Returns: Voltage of the metal (V)
+        """
+        points = np.array(points, dtype=float)[:, :2]
+        total = 0
+        total_length = 0
+        for start, end in zip(points[:-1], points[1:]):
+            length = norm(end - start)
+            if length == 0:
+                continue
+            # Divide into equal parts and use the potential at their centres
+            n = max(1, int(np.ceil(length/spacing)))
+            part = (np.arange(n) + 0.5)/n
+            x = start[0] + part*(end[0] - start[0])
+            y = start[1] + part*(end[1] - start[1])
+            total += np.mean(self.surface_potential_points(x, y))*length
+            total_length += length
+        if total_length == 0:
+            raise ValueError('At least two different points are required')
+        return total/total_length
+        
+    def isolated_touch_voltage(self, points, reach=1, spacing=0.1, 
+                               stand_inside=True):
+        """ Estimate the highest touch voltage at metal which is not connected
+            to an electrode
+            
+            This is an approximation, see isolated_metal_voltage(). Compared
+            with models in which each fence post is an electrode, it was
+            between 4 % low and 14 % high. Near the limit, model the posts as
+            rods of a subnet without current instead.
+            It is valid for metal which is connected over its whole length and
+            stands on the ground at regular distances. Calculate sections of a
+            fence which are insulated from each other one by one.
+            
+            points: Corner points (x, y), see isolated_metal_voltage()
+            reach: Distance from the metal at which a person can stand (m)
+            spacing: Distance between calculation points (m)
+            stand_inside: False: Nobody can stand inside the corner points, as 
+                          for the frame of equipment
+            Returns:
+                (location of highest touch voltage, highest touch voltage)
+        """
+        points = np.array(points, dtype=float)[:, :2]
+        V_metal = self.isolated_metal_voltage(points, spacing)
+        
+        # Grid of points around the metal
+        n_reach = int(np.ceil(round(reach/spacing, 9)))
+        low = np.min(points, axis=0) - n_reach*spacing
+        high = np.max(points, axis=0) + n_reach*spacing
+        nx, ny = np.ceil(np.round((high - low)/spacing, 9)).astype(int) + 1
+        XX, YY = np.meshgrid(low[0] + spacing*np.arange(nx), 
+                             low[1] + spacing*np.arange(ny))
+        x, y = XX.flatten(), YY.flatten()
+        
+        # Select the points within reach of any side of the metal
+        within = np.zeros(len(x), dtype=bool)
+        for start, end in zip(points[:-1], points[1:]):
+            side = end - start
+            length2 = side @ side
+            if length2 == 0:
+                continue
+            # Closest point of the side: start + part*side
+            part = ((x - start[0])*side[0] + (y - start[1])*side[1])/length2
+            part = np.clip(part, 0, 1)
+            distance = np.hypot(x - start[0] - part*side[0], 
+                                y - start[1] - part*side[1])
+            within |= distance <= reach + 1e-9
+        if not stand_inside:
+            within &= ~points_in_polygon(np.column_stack((x, y)), points)
+        x, y = x[within], y[within]
+        
+        # Highest voltage between the metal and the ground
+        V_touch = np.abs(V_metal - self.surface_potential_points(x, y))
+        index = np.argmax(V_touch)
+        return np.round((x[index], y[index]), 3), np.round(V_touch[index], 3)
+        
     def step_voltage_map(self, x, y, step_size=1, progress=None):
         """ Find step voltage on a grid of points
         
