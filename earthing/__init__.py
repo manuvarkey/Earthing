@@ -1076,6 +1076,15 @@ class ElectrodesTouchError(ValueError):
         self.loc = tuple(float(v) for v in loc)
 
 
+def _plot_values(values):
+    """ Get values which can be plotted
+        Complex numbers cannot be plotted, so their size is used
+    """
+    if np.iscomplexobj(values):
+        return np.abs(values)
+    return values
+
+
 ## NETWORK CLASS
         
     
@@ -1762,7 +1771,9 @@ class Network:
         flags = points_in_polygon(index_array, polygon_array).reshape((grid[1], grid[0]))
              
         # Find mesh voltage from masked voltage
-        V_masked = (self.gpr()[subnet] - V) * flags  #TODO
+        # Use the size of the voltage. The difference is negative if the ground is 
+        # at a higher voltage than the subnet, and complex for complex currents.
+        V_masked = np.abs(self.gpr()[subnet] - V) * flags
         v_max = np.max(V_masked)
         index_max = np.where(V_masked == v_max)
         loc_max = (xx[index_max][0], yy[index_max][0])
@@ -1864,6 +1875,7 @@ class Network:
             V = self.Vg
         else:
             XX, YY, V = plot_data
+        V = _plot_values(V)
             
         import matplotlib.pyplot as plt
         ax = plt.figure().add_subplot()
@@ -1945,7 +1957,7 @@ class Network:
         
         if ground_pot:
             # Plot surface voltage contour
-            contour_plot = ax.contourf(self.XX, self.YY, self.Vg, zdir='z', 
+            contour_plot = ax.contourf(self.XX, self.YY, _plot_values(self.Vg), zdir='z', 
                                        offset=0, cmap="plasma", alpha=0.7)
             cbar = plt.colorbar(contour_plot, pad=0.1)
             # cbar.set_label('Volts', loc='bottom')
@@ -1986,7 +1998,7 @@ class Network:
                 X.append(loc[0])
                 Y.append(loc[1])
                 Z.append(loc[2])
-            scat_plot = ax.scatter(X, Y, Z, c=self.I, s=5, cmap='viridis')
+            scat_plot = ax.scatter(X, Y, Z, c=_plot_values(self.I), s=5, cmap='viridis')
             cbar = plt.colorbar(scat_plot, pad=0.1)
             # cbar.set_label('Amps', loc='bottom')
         else:

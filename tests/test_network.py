@@ -308,3 +308,31 @@ def test_mesh_data_by_electrode():
         assert (across is None) == (name == 'rod')
         if across is not None:
             assert np.linalg.norm(across) == pytest.approx(.05) and along @ across == 0 and radius == .05/4
+
+
+def test_voltages_for_negative_currents_and_phasors():
+    """They have the size of those for a positive current"""
+    network = _solved(lambda n: n.add_mesh([0, 0, -.5], 10, 10, 3, 3, .05), .5)
+    corner = library.rectangle((-1, -1), 6, 6)
+    results = []
+    for current in (100, -100, 100j, 60 + 80j):
+        network.set_currents([current])
+        network.solve_surface_potential((3, 3))
+        slow = network.Vg
+        network.solve_surface_potential_fast((3, 3))
+        results.append([network.mesh_voltage(corner, mesh_no=4)[1], network.step_voltage(corner, mesh_no=4)[1],
+                        abs(slow[1, 1]), abs(network.Vg[1, 1])])
+        network.plot_surface_potential()
+        network.plot_geometry_3d(ground_pot=True, current_distribution=True)
+    assert results[0][0] > 0
+    for result in results[1:]:
+        assert result == pytest.approx(results[0], abs=.002)
+
+
+def test_mesh_voltage_of_a_subnet_below_the_ground_around_it():
+    """A rod without a current near a mesh: the ground is at the higher voltage"""
+    network = _two_networks()
+    network.set_currents([1000, 0])
+    value = network.mesh_voltage(library.rectangle((9, 4), 2, 2), mesh_no=4, subnet=1)[1]
+    x, y = np.linspace(9, 11, 9), np.linspace(4.25, 6, 8)
+    assert value == pytest.approx(network.touch_voltage_map(x, y, subnet=1).max(), rel=.02)
