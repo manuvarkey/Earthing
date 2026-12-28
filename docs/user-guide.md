@@ -211,7 +211,7 @@ network.solve_model()
 - Everything else is used as in uniform soil.
 - Strips and rods may pass through both layers. A plate must be completely in one layer.
 - The closed-form functions, such as `resistance_grid`, are for uniform soil only.
-- The calculation takes longer than in uniform soil, above all if one layer has a much higher resistivity than the other. For about 1000 elements the model took 1 s with a ratio of 3, and 26 s with a ratio of 100.
+- The calculation takes longer than in uniform soil, above all if one layer has a much higher resistivity than the other. For about 1000 elements the model took 1 s with a ratio of 3, and 26 s with a ratio of 100. A ratio of 1000 needs ten times as many images again, so use it for small networks only.
 
 ### Backfill around electrodes
 

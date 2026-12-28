@@ -672,3 +672,38 @@ def test_two_layers_errors():
     network = library.Network(100, 1, 500, 2.5)
     network.add_plate([0, 0, -1.5], 1, 1)
     assert solved(network).V[0] > 0
+
+
+@pytest.mark.parametrize('soil', SOILS + [(1000, 100, 2), (100, 100, 2)])
+@pytest.mark.parametrize('position', [.05, .5, .99, 1.01, 2])
+def test_soil_images_of_a_point_source(soil, position):
+    """The three conditions for the images, for a source at position*depth"""
+    rho, rho_lower, depth = soil
+    z_source = -position*depth
+    r = np.array([.05, .7, 3, 20, 100])  # Horizontal distance from the source
+    images = {point_lower: library._soil_images(rho, rho_lower, depth, position > 1, point_lower)
+              for point_lower in (False, True)}
+
+    def potential_and_slope(z, point_lower):
+        v = slope = 0
+        for weight, mirror, shift in images[point_lower]:
+            height = z - ((-z_source if mirror else z_source) + shift)
+            distance = np.sqrt(r**2 + height**2)
+            v = v + weight*rho/(4*np.pi*distance)
+            slope = slope - weight*rho/(4*np.pi)*height/distance**3
+        return v, slope
+
+    # 1. No current through the surface
+    v, slope = potential_and_slope(0, False)
+    assert np.all(np.abs(slope)*r < 1e-9*v)
+    # 2 and 3. Same potential and current on both sides of the boundary
+    v_upper, slope_upper = potential_and_slope(-depth, False)
+    v_lower, slope_lower = potential_and_slope(-depth, True)
+    assert v_upper == pytest.approx(v_lower, rel=5e-3)
+    assert np.all(np.abs(slope_upper/rho - slope_lower/rho_lower) < 1e-3*v_lower/rho_lower/r)
+    # No image inside the layer of the point, except the source itself
+    for point_lower, layer_images in images.items():
+        for weight, mirror, shift in layer_images:
+            z = (-z_source if mirror else z_source) + shift
+            if (mirror, shift) != (False, 0) and weight != 0:
+                assert z >= -depth if point_lower else not -depth < z < 0
