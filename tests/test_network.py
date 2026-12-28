@@ -76,3 +76,50 @@ def test_turned_plate_has_the_same_resistance(method):
         network.solve_model()
         results.append(network.V[0])
     assert results == pytest.approx([results[0]]*4, rel=1e-6)
+
+
+def test_progress_can_stop_the_calculation():
+    class Stop(Exception):
+        pass
+
+    def progress(part):
+        raise Stop
+
+    network = library.Network(100, 1)
+    network.add_strip([0, 0, -.5], [10, 0, -.5], .05)
+    with pytest.raises(Stop):
+        network.generate_model_fast(.25, progress=progress)
+
+
+def _disc_potential(element, loc):
+    """The formula of the disc written out for one point, with the image"""
+    total = 0
+    for sign in (1, -1):
+        flip = np.array([1, 1, sign])
+        d, normal, a = loc - element.loc*flip, element.normal*flip, element.radius
+        z = abs(d @ normal)
+        A = d @ d - a**2
+        alpha = np.sqrt(max((A + np.sqrt(A**2 + 4*a**2*z**2))/2, 0))
+        total += element.rho/(4*np.pi*a)*np.arctan2(a, alpha)
+    return total
+
+
+def test_equations_and_potential_of_discs():
+    network = library.Network(100, 1)
+    network.add_strip([0, 0, -.5], [4, 1, -.8], .05)
+    network.add_rod([6, 0, -.5], .008, 2)
+    network.add_plate([8, 0, -1.5], 1, 1, n_cap=[1, 1, 1], h_cap=[1, -1, 0])
+    network.generate_model(.25)
+    elements = network.discrete_elements
+    expected = [[_disc_potential(source, element.loc) for source in elements] for element in elements]
+    n = len(elements)
+    assert network.A[:n, :n] == pytest.approx(np.array(expected), rel=1e-9)
+    # The disc itself: rho/(8a)
+    assert elements[0].pot_coeff_self() == pytest.approx(100/(8*elements[0].radius))
+    network.solve_model()
+    loc = np.array([3., 2., -.1])
+    assert network.get_point_potential(loc) == pytest.approx(
+        sum(current*_disc_potential(source, loc) for current, source in zip(network.I, elements)))
+    network.solve_surface_potential((3, 2), (0, 4), (1, 2))
+    assert network.Vg.shape == (2, 3)
+    assert network.Vg[1, 2] == pytest.approx(network.get_point_potential([4, 2, 0]))

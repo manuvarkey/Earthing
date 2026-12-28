@@ -20,7 +20,7 @@
 #  
 #
 
-from math import sin, cos, tan, atan, atan2, asin, log, sqrt, pi, inf
+from math import sin, cos, tan, atan, asin, log, sqrt, pi, inf
 import warnings
 
 import numpy as np
@@ -690,18 +690,31 @@ def points_in_polygon(points, polygon, tol=1e-9):
 
 
 class DiscreteElement:
-    """Base class for all unit elements"""
+    """ Base class for all unit elements
+
+        The potential coefficient is the potential in volts that the element
+        causes at a point when it gives off a current of 1 A.
+    """
     
     def __init__(self, loc, rho):
         self.loc = np.array(loc)
         self.rho = rho
         
-    def pot_coeff_self(self, loc):
-        """ Function to compute self potencial coefficient"""
+    def pot_coeff_self(self):
+        """ Function to compute self potencial coefficient
+            This is the potential at the element itself
+        """
         pass
     
     def pot_coeff(self, loc, mirror=False):
-        """ Function to compute mutual potencial coefficient"""
+        """ Function to compute mutual potencial coefficient
+            This is the potential at another point
+
+            loc: Coordinates of the point
+            mirror: True: Use the mirror image of the element above the ground
+                          surface. The image stands for the effect of the
+                          surface, through which no current can flow.
+        """
         pass
 
     
@@ -709,6 +722,7 @@ class DiscreteElementCylindrical(DiscreteElement):
     """ 1D approximation for cylindrical elememt
         Uses radial current distribution upto critical distance and 
         spherical distribution beyond critical distance
+        Not used by Network, which divides electrodes into circular plates
     """
     
     def __init__(self, loc, rho, radius, length):
@@ -762,7 +776,15 @@ class DiscreteElementPlate(DiscreteElement):
         return coeff
         
     def pot_coeff(self, loc, mirror=False):
+        """ Function to compute mutual potencial coefficient
+
+            loc: Coordinates of one point, or an array of many points with the
+                 coordinates in the last axis. All points of an array are
+                 calculated together, which is much faster than one by one.
+            mirror: True: Use the mirror image of the plate
+        """
         a = self.radius
+        # Distance vector from the centre of the plate to the point
         normal = self.normal
         if mirror == False:
             d = loc - self.loc
@@ -771,11 +793,19 @@ class DiscreteElementPlate(DiscreteElement):
             mirror_loc[2] = -mirror_loc[2]
             normal = normal * np.array([1, 1, -1])
             d = loc - mirror_loc
-        z = abs(np.dot(normal, d))
-        r = norm(d - normal * np.dot(normal, d))
-        A = r**2 + z**2 - a**2
-        alpha = sqrt(max((A + sqrt(A**2 + 4 * a**2 * z**2))/2, 0))
-        coeff = self.rho/(4*pi*a)*atan2(a, alpha)
+            
+        # Cylindrical coordinates of the point. The axis is the normal of the
+        # plate through its centre.
+        z = np.dot(d, normal)  # Distance along the axis
+        r2 = np.sum(d**2, axis=-1) - z**2  # Square of distance from the axis
+        
+        # Potential from the equations of the paper
+        A = r2 + z**2 - a**2
+        # Rounding can make the value below slightly negative on the plate
+        alpha = np.sqrt(np.maximum((A + np.sqrt(A**2 + 4 * a**2 * z**2))/2, 0))
+        # arctan2 is arctan(a/alpha), and is also valid on the plate itself, 
+        # where alpha is 0. At the centre it gives the self coefficient.
+        coeff = self.rho/(4*pi*a)*np.arctan2(a, alpha)
         return coeff
 
 
@@ -1017,78 +1047,13 @@ class Network:
             self.discrete_elements += subnet_discrete_elements
             self.subnet_sizes.append(len(subnet_discrete_elements))
             
-    def generate_model(self, desc_size=0.25):
-        """Formulate system of equations"""
-        
-        if not self.elements[-1]:
-            raise Exception('No problem geometry found')
-        
-        self.mesh_geometry(desc_size)
-        
-        n = len(self.discrete_elements)
-        k = len(self.elements)
-        
-        #
-        # Total k subnets
-        #
-        # AX = B ; the system of equation to be solved (n1+n2+...+nk + k) x (n1+n2+...+nk + k)
-        #
-        # sum{(Pij+Pij')*Ii} - V1 = 0  -- n1 equations
-        # sum{(Pij+Pij')*Ii} - V2 = 0  -- n2 equations
-        # ...
-        # sum{(Pij+Pij')*Ii} - Vk = 0  -- nk equations
-        # 
-        # I11 + I12 + ... + I1n1 + 0*V1 + 0*V2 ... + 0*Vk = Ig1
-        # I21 + I22 + ... + I2n2 + 0*V1 + 0*V2 ... + 0*Vk = Ig2
-        # ...
-        # Ik1 + Ik2 + ...  + Iknk + 0*V1 + 0*V2 ... + 0*Vk = Igk
-        #
-        # X = [I11 I12 ... Iij ... In V1 V2 ... Vk]
-        #
-        # A is of form
-        # | nxn | nxk |        | A1 | A2 |
-        # | kxn | kxk |        | A3 | 0 |
-        #
-        # B is of form
-        # | nx1 |              | 0  |
-        # | kx1 |              | Ig |
-        #
-        
-        # B matrix
-        self.B = np.zeros((n+k, 1))
-        self.B[n:(n+k), 0] = self.Ig
-        
-        # A matrix
-        self.A = np.zeros((n+k, n+k))
-        
-        # A1 - P(n x n)
-        for i, element_cur in enumerate(self.discrete_elements):
-            for j, element_rem in enumerate(self.discrete_elements):
-                if i == j:  # set diag terms
-                    self.A[i,i] = element_cur.pot_coeff_self() \
-                                  +  element_cur.pot_coeff(element_cur.loc, 
-                                                           mirror=True)
-                else:  # set off diag terms
-                    # Potential at element i for the current of element j
-                    self.A[i,j] = element_rem.pot_coeff(element_cur.loc) \
-                                  + element_rem.pot_coeff(element_cur.loc, 
-                                                          mirror=True)
-        
-        # A2 - V(n x k)
-        A2 = np.zeros((n, k))
-        cum_index = 0
-        for slno, n_subnet in enumerate(self.subnet_sizes):
-            A2[cum_index:(cum_index+n_subnet), slno] = -1
-            cum_index += n_subnet
-        self.A[0:n, n:(n+k)] = A2
-        
-        # A3 - 1(k x n)
-        A3 = -A2.T
-        self.A[n:(n+k), 0:n] = A3
-        
-    def generate_model_fast(self, desc_size=0.25):
+    def generate_model(self, desc_size=0.25, progress=None):
         """ Formulate system of equations
-            Assume circular plate discretisation for fast calculation 
+        
+            desc_size: Size of the discrete elements (m)
+            progress: Function to report progress. It is called with the part
+                      done, from 0 to 1. To stop the calculation, raise an
+                      exception in it.
         """
         
         if not self.elements[-1]:
@@ -1133,45 +1098,21 @@ class Network:
         self.A = np.zeros((n+k, n+k))
         
         # A1 - P(n x n)
+        # Pij is the potential at element i when element j gives off 1 A.
+        # Pij' is the same for the mirror image of element j.
         
         # Form location array
         LOC = np.zeros((n,3))
-        LOCm = np.zeros((n,3))
         for slno, element in enumerate(self.discrete_elements):
-            mirror_loc = np.copy(element.loc)
-            mirror_loc[2] = -mirror_loc[2]
             LOC[slno] = element.loc
-            LOCm[slno] = mirror_loc
             
+        # Fill one column at a time: the potential at all elements for the
+        # current of one element
         for slno, element in enumerate(self.discrete_elements):
-        
-            N = np.repeat(element.normal[np.newaxis, :], n, axis=0)
-            a = element.radius
-            
-            # Form distance array
-            loc = np.repeat(LOC[slno][np.newaxis, :], n, axis=0)
-            loc_m = np.repeat(LOCm[slno][np.newaxis, :], n, axis=0)
-            DD = LOC - loc  # Distance from current point to remote point
-            DDm = LOC - loc_m  # Distance from mirror point to remote point
-            
-            # Get cylindrical coordinates: along the normal and in the plane.
-            # The image has the mirrored normal.
-            Nm = N * np.array([1, 1, -1])
-            Z = np.sum(N * DD, axis=1)
-            R = norm(DD - Z[:, np.newaxis] * N, axis=1)
-            Zm = np.sum(Nm * DDm, axis=1)
-            Rm = norm(DDm - Zm[:, np.newaxis] * Nm, axis=1)
-            
-            # Get coefficiencts
-            A_ = R**2 + Z**2 - a**2
-            ALPHA = np.sqrt(np.maximum((A_ + np.sqrt(A_**2 + 4 * a**2 * Z**2))/2, 0))
-            COEF = self.rho/(4*pi*a)*np.arctan2(a, ALPHA)
-            A_m = Rm**2 + Zm**2 - a**2
-            ALPHAm = np.sqrt(np.maximum((A_m + np.sqrt(A_m**2 + 4 * a**2 * Zm**2))/2, 0))
-            COEFm = self.rho/(4*pi*a)*np.arctan2(a, ALPHAm)
-            
-            # Update A1: potential at every element for the current of this one
-            self.A[0:n, slno] = (COEF + COEFm)
+            self.A[0:n, slno] = element.pot_coeff(LOC) \
+                                + element.pot_coeff(LOC, mirror=True)
+            if progress is not None:
+                progress((slno+1)/n)
         
         # A2 - V(n x k)
         A2 = np.zeros((n, k))
@@ -1184,6 +1125,10 @@ class Network:
         # A3 - 1(k x n)
         A3 = -A2.T
         self.A[n:(n+k), 0:n] = A3
+        
+    # The calculation above is already fast. The second name is kept so that
+    # existing programs continue to work.
+    generate_model_fast = generate_model
         
     def solve_model(self):
         """Solve system of equations"""
@@ -1218,11 +1163,13 @@ class Network:
     def get_point_potential(self, loc):
         """ Get potential at a fixed location
         
-            loc: Location for calculation
+            loc: Location for calculation. An array of many locations can be
+                 passed, with the coordinates in the last axis.
         """
         if self.X is None:
             raise Exception('Model not solved')
             
+        # Add up the potentials due to the current of each element and its image
         v = 0
         for slno, element in enumerate(self.discrete_elements):
             coeff = element.pot_coeff(loc) + element.pot_coeff(loc, mirror=True)
@@ -1243,11 +1190,9 @@ class Network:
             
         X, Y = np.meshgrid(np.linspace(*xlim, grid[0]), 
                            np.linspace(*ylim, grid[1]))
-        V = X*0.0
-        for i, (XX, YY) in enumerate(zip(X, Y)):
-            for j, (x, y) in enumerate(zip(XX, YY)):
-                loc = np.array([x,y,0])
-                V[i, j] = self.get_point_potential(loc)
+        # Calculate all points of the grid together; z = 0 at the surface
+        LOC = np.stack((X, Y, np.zeros(X.shape)), axis=2)
+        V = self.get_point_potential(LOC)
         self.XX = X
         self.YY = Y
         self.Vg = V
