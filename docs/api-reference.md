@@ -291,8 +291,8 @@ Creates a numerical earth-network model.
 | `add_rod(loc, radius, length, size=None, id=None)` | top coordinate; rod radius and length, m | Adds a vertical rod extending down from `loc`. |
 | `add_mesh(loc, Lx, Ly, Nx, Ny, w, size=None, id=None, is_round=False)` | origin; X/Y dimensions; conductor counts (at least 2 each); strip width, m (twice the diameter for a round conductor) | Adds a uniform rectangular mesh. |
 | `add_plate(loc, w, h, n_cap=[1,0,0], h_cap=[0,0,1], size=None, id=None)` | position; width/height; optional normal and height direction vectors | Adds a plate electrode. |
-| `mesh_geometry(desc_size=0.2, lines=False)` | element size, m; use line elements | Divides the electrodes into elements and returns the number of elements. Where two elements lie on top of each other, as at the crossing of two strips, only one is used. |
-| `generate_model(desc_size=0.25, progress=None, lines=False)` | element size, m; progress function; use line elements | Builds the system of equations. |
+| `mesh_geometry(desc_size=0.2, lines=False, min_pieces=None)` | element size, m; use line elements; least number of elements | Divides the electrodes into elements and returns the number of elements. Where two elements lie on top of each other, as at the crossing of two strips, only one is used. |
+| `generate_model(desc_size=0.25, progress=None, lines=False, min_pieces=None)` | element size, m; progress function; use line elements; least number of elements | Builds the system of equations. |
 | `generate_model_fast(...)` | as `generate_model` | Same as `generate_model`. The name is kept for existing programs. |
 | `solve_model()` | none | Solves the generated system and stores the solution on the object. |
 | `set_currents(Ig)` | one current for each subnet, A; complex numbers for currents with a phase angle | Changes the currents and updates the results. The model is not solved again. |
@@ -304,6 +304,7 @@ The geometry methods add elements to the current subnet. Call `add_subnet()` bef
 - `is_round`: `True` if the strip stands for a round conductor. `w` is still twice the diameter. The current density is then found with the surface of the round conductor. Other results do not change.
 - `progress`: a function that is called during the calculation with the part done, from 0 to 1. To stop the calculation, raise an exception in it.
 - `lines`: `False` divides strips and rods into circular plates, `True` into lines. With lines, the result settles to a fixed value as the elements are made smaller. See [Choosing the solver step size](../validation/README.md#choosing-the-solver-step-size).
+- `min_pieces`: least number of elements along an electrode, or along the shorter side of a plate or mesh. Short electrodes get smaller elements, long ones do not change. It is used for plates, and for strips and rods with `lines=True`. An electrode with its own `size` keeps it. The default `None` uses `desc_size` for all electrodes.
 
 ### Results and potential methods
 

@@ -149,10 +149,20 @@ With `lines=True` they are divided into lines instead. Each line gives off its c
 - Do not make the elements shorter than the radius of the conductor.
 - Plate electrodes are divided into circular plates in both cases.
 
+One element size does not suit all electrodes. 0.5 m is fine for a large grid, but divides a 0.6 m plate into 4 pieces only. With `min_pieces=10`, each electrode is divided into at least 10 pieces along its length, or along the shorter side of a plate or mesh:
+
+| Electrode, 100 Ω·m | 0.5 m | 0.5 m with `min_pieces=10` |
+| --- | --- | --- |
+| Plate 0.6 m × 0.6 m | +3.3 % | +0.2 % |
+| Strip 1 m | +4.3 % | +1.1 % |
+| Rod 3 m | +1.2 % | +0.7 % |
+
+The table gives the error of the resistance, against a very fine division.
+
 Results with line elements agree with the commercial program CDEGS within about 2 % for the two IEEE 80-2013 Annex H grids checked. For touch voltage, circular plates gave 6 to 7 % more for the same grids. See [Line elements](../validation/README.md#line-elements-linestrue).
 
 ```python
-network.generate_model(desc_size=0.5, lines=True)
+network.generate_model(desc_size=0.5, lines=True, min_pieces=10)
 network.solve_model()
 ```
 

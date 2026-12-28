@@ -378,3 +378,51 @@ def test_current_density_of_an_electrode_on_another_one():
     data = _line_model(build, .3).current_density()
     assert sorted(data['current']) == pytest.approx([0, 1])
     assert min(data['density']) == 0 and np.all(np.isfinite(data['highest']))
+
+
+def test_least_number_of_elements_of_an_electrode():
+    def build(n):
+        n.add_plate([0, 0, -1.5], .6, .9, id='plate')
+        n.add_rod([5, 0, -.5], .008, 3, id='rod')
+        n.add_rod([5, 5, -.5], .008, 3, size=1, id='own size')
+        n.add_strip([10, 0, -.5], [80, 0, -.5], .025, id='long strip')
+
+    def count(**options):
+        network = library.Network(100, 1)
+        build(network)
+        network.mesh_geometry(.5, **options)
+        names = network.get_mesh()['id']
+        return [names.count(name) for name in ('plate', 'rod', 'own size', 'long strip')]
+
+    assert count(lines=True) == [4, 6, 3, 140]
+    assert count(lines=True, min_pieces=10) == [10*14, 10, 3, 140]
+    # Plates have an even number of elements along each side
+    assert count(lines=True, min_pieces=5) == [6*8, 6, 3, 140]
+    # Strips and rods of circular plates do not change
+    assert count(min_pieces=10) == [10*14, 6, 3, 140]
+    with pytest.raises(ValueError):
+        count(min_pieces=0)
+
+
+def test_least_number_of_elements_of_a_mesh():
+    network = library.Network(100, 1)
+    network.add_mesh([0, 0, -.5], 4, 2, 2, 2, .02)
+    network.mesh_geometry(.5, lines=True, min_pieces=10)
+    # 0.2 m, from the shorter side, for all four conductors
+    assert np.bincount(network.get_mesh()['electrode']).tolist() == [20, 20, 10, 10]
+
+
+@pytest.mark.parametrize('build, coarse_error, error', [
+    (lambda n: n.add_plate([0, 0, -1.5], .6, .6), .03, .005),
+    (lambda n: n.add_strip([0, 0, -.5], [1, 0, -.5], .025), .04, .015)])
+def test_least_number_of_elements_makes_short_electrodes_accurate(build, coarse_error, error):
+    def resistance(size, **options):
+        network = library.Network(100, 1)
+        build(network)
+        network.generate_model(size, lines=True, **options)
+        network.solve_model()
+        return network.V[0]
+
+    exact = resistance(.02)
+    assert resistance(.5)/exact - 1 > coarse_error
+    assert resistance(.5, min_pieces=10) == pytest.approx(exact, rel=error)

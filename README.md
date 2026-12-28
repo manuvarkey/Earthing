@@ -19,7 +19,7 @@ A python library for design of earthing networks in electrical substations.
 * Numerical earth network calculations using boundary discretisation method, validated against the EPRI results of IEEE 80 Annex B Examples 1-4 and the CDEGS results of IEEE 80-2013 Annex H Grids 1 and 2.
 * Several separate earth networks in one model, with the resistance of each and the effect of one on another.
 * Change the currents without solving the model again. Currents can have a phase angle.
-* Choice of circular plate or line elements for strips and rods.
+* Choice of circular plate or line elements for strips and rods, with smaller elements for short electrodes if wanted.
 * Surface potential, touch voltage and step voltage on a grid of points, for use in other programs.
 * 3D plotting of electrode geometry used for design.
 * 3D plotting of current density distribution for the earth network.

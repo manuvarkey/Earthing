@@ -20,7 +20,7 @@
 #  
 #
 
-from math import sin, cos, tan, atan, asin, log, sqrt, pi, inf
+from math import sin, cos, tan, atan, asin, log, sqrt, pi, inf, ceil
 import warnings
 
 import numpy as np
@@ -899,7 +899,29 @@ class NetworkElement:
         self.size = None  # Element size of this electrode. None: size of model
         self.id = None  # Name given by the user, to identify the electrode
         self.line_radius = None  # Set for strips and rods only
+        self.extent = None  # Length to which min_pieces applies
         self.is_round = False  # True: strip which stands for a round conductor
+        
+    def get_size(self, size, min_pieces=None, lines=False):
+        """ Find the element size to be used for this electrode
+        
+            size: Element size of the model (m)
+            min_pieces: Least number of elements along the electrode, see
+                        Network.generate_model(). None: no limit
+            lines: True: Line elements are used for strips and rods
+        """
+        # A size given for this electrode is always used
+        if self.size:
+            return self.size
+        # Strips and rods made of circular plates get worse if the elements are
+        # too small, so their size is not changed
+        is_plate = isinstance(self, NetworkElementPlate)
+        if min_pieces is None or not (lines or is_plate):
+            return size
+        if is_plate:
+            # Plates always have an even number of elements along each side
+            min_pieces = 2*ceil(min_pieces/2)
+        return min(size, self.extent/min_pieces)
         
     def discretise(self):
         self.elements = []
@@ -929,6 +951,7 @@ class NetworkElementPlate(NetworkElement):
         self.n_cap = np.array(n_cap) / norm(n_cap)
         self.h_cap = np.array(h_cap) / norm(h_cap)
         self.w_cap = np.cross(self.h_cap, self.n_cap)
+        self.extent = min(w, h)
         
     def discretise(self, size, lines=False):
         # Plates are always divided into circular plates, also if lines is True
@@ -956,6 +979,7 @@ class NetworkElementStrip(NetworkElement):
         NetworkElement.__init__(self, loc, rho)
         self.w = w
         self.loc_end = np.array(loc_end)
+        self.extent = norm(self.loc_end - self.loc)
         self.half_width = w/2  # Distance from the axis to the edge
         self.line_radius = w/4  # Radius of a round conductor which has the 
                                 # same resistance as a thin strip
@@ -995,6 +1019,7 @@ class NetworkElementPipe(NetworkElement):
         NetworkElement.__init__(self, loc, rho)
         self.radius = radius
         self.loc_end = np.array(loc_end)
+        self.extent = norm(self.loc_end - self.loc)
         self.half_width = radius  # Distance from the axis to the edge
         self.line_radius = radius
         
@@ -1210,6 +1235,9 @@ class Network:
             loc_start = np.array(loc) + np.array([i*Lx/(Ny-1), 0, 0])
             loc_end = loc_start + np.array([0, Ly, 0])
             self.add_strip(loc_start, loc_end, w, size, id, is_round)
+        # All conductors of the mesh get the same element size
+        for element in self.elements[-1][-(Nx+Ny):]:
+            element.extent = min(Lx, Ly)
             
     def add_plate(self, loc, w, h, n_cap=[1,0,0], h_cap=[0,0,1], 
                   size=None, id=None):
@@ -1230,16 +1258,20 @@ class Network:
         
     # Solution functions
     
-    def mesh_geometry(self, desc_size=0.2, lines=False):
+    def mesh_geometry(self, desc_size=0.2, lines=False, min_pieces=None):
         """ Descretise geometry
         
             desc_size: Size of the discrete elements (m)
             lines: True: Use line elements, see generate_model()
+            min_pieces: Least number of elements along an electrode, see
+                        generate_model()
             Returns: Number of discrete elements
         """
         
         if not self.elements[-1]:
             raise Exception('No problem geometry found')
+        if min_pieces is not None and min_pieces < 1:
+            raise ValueError('min_pieces must be 1 or more')
             
         # Results of an earlier geometry are no longer valid
         self.clear_model()
@@ -1251,7 +1283,8 @@ class Network:
         owners = []
         for subnet_no, subnet in enumerate(self.elements):
             for element_no, element in enumerate(subnet):
-                element.discretise(element.size or desc_size, lines)
+                size = element.get_size(desc_size, min_pieces, lines)
+                element.discretise(size, lines)
                 new_elements = element.get_discrete_elements()
                 discrete_elements += new_elements
                 owners += [(subnet_no, element_no)]*len(new_elements)
@@ -1338,7 +1371,8 @@ class Network:
         subnet_no, element_no = owner
         return self.elements[subnet_no][element_no]
             
-    def generate_model(self, desc_size=0.25, progress=None, lines=False):
+    def generate_model(self, desc_size=0.25, progress=None, lines=False, 
+                       min_pieces=None):
         """ Formulate system of equations
         
             desc_size: Size of the discrete elements (m)
@@ -1352,12 +1386,19 @@ class Network:
                    True: Lines. The result settles to a fixed value as the
                          elements are made smaller, and larger elements can be
                          used.
+            min_pieces: Least number of elements along an electrode, or along
+                        the shorter side of a plate or mesh. Short electrodes
+                        then get smaller elements than desc_size, and long 
+                        ones do not change. 10 is a good value. It is used for 
+                        plates, and for strips and rods if lines is True. An 
+                        electrode with its own size keeps it.
+                        None: desc_size is used for all electrodes.
         """
         
         if not self.elements[-1]:
             raise Exception('No problem geometry found')
         
-        self.mesh_geometry(desc_size, lines)
+        self.mesh_geometry(desc_size, lines, min_pieces)
         
         n = len(self.discrete_elements)
         k = len(self.elements)
