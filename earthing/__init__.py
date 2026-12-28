@@ -1463,24 +1463,10 @@ class Network:
                                  results for external analysis
         """
         
-        if self.X is None:
-            raise Exception('Model not solved')
-        
         # Form calculation mesh
         XX, YY = np.meshgrid(np.linspace(*xlim, grid[0]), 
                              np.linspace(*ylim, grid[1]))
-        LOC = np.stack((XX, YY, np.zeros(XX.shape)), axis=2)
-        VV = np.zeros(XX.shape)
-        
-        # Calculate distance array
-        for slno, element in enumerate(self.discrete_elements):
-            (x, y, z) = element.loc
-            ones = np.ones(XX.shape[0:2])
-            LOCe = np.stack((ones*x, ones*y, ones*z), axis=2)
-            DDD = norm(LOC - LOCe, axis=2)
-            Ie = self.I[slno]
-            # Symmetry allows doubling of voltage on account of mirror geometry
-            VV += Ie * self.rho/(4*pi*DDD) * 2 
+        VV = self.surface_potential_points(XX, YY)
         
         if save_results:
             self.XX = XX
@@ -1488,6 +1474,126 @@ class Network:
             self.Vg = VV
         else:
             return VV
+        
+    def surface_potential_points(self, x, y, progress=None):
+        """ Find potential of the ground surface at any set of points
+            Assumes sperical potential distribution of elements for fast 
+            calculation 
+            
+            x, y: Arrays with the x and y coordinates of the points
+            progress: Function to report progress, see generate_model()
+            Returns: Array of potentials with the same shape as x and y
+        """
+        if self.X is None:
+            raise Exception('Model not solved')
+            
+        x = np.array(x, dtype=float)
+        y = np.array(y, dtype=float)
+        V = np.zeros(x.shape, dtype=self.I.dtype)
+        
+        # Add up the potentials due to the current of each element
+        n = len(self.discrete_elements)
+        for slno, element in enumerate(self.discrete_elements):
+            (xe, ye, ze) = element.loc
+            # Distance of all points from the element; z = 0 at the surface
+            D = np.sqrt((x - xe)**2 + (y - ye)**2 + ze**2)
+            # Symmetry allows doubling of voltage on account of mirror geometry
+            coeff = self.rho/(4*pi*D) * 2
+            V += self.I[slno] * coeff
+            if progress is not None:
+                progress((slno+1)/n)
+        return V
+        
+    def surface_potential_map(self, x, y, progress=None):
+        """ Find potential of the ground surface on a grid of points
+        
+            x: x coordinates of the grid columns
+            y: y coordinates of the grid rows
+            progress: Function to report progress, see generate_model()
+            Returns: Array of potentials, V[row, column]
+        """
+        XX, YY = np.meshgrid(x, y)
+        return self.surface_potential_points(XX, YY, progress)
+        
+    def touch_voltage_map(self, x, y, subnet=0, potential=None):
+        """ Find voltage between a subnet and the ground surface on a grid
+            This is a touch voltage where a person standing at the point can
+            touch metal connected to the subnet. 
+        
+            x, y: Coordinates of the grid, see surface_potential_map()
+            subnet: Number of the subnet to which the metal is connected
+            potential: Result of surface_potential_map(x, y), if already known
+            Returns: Array of voltages, V[row, column]
+        """
+        if potential is None:
+            potential = self.surface_potential_map(x, y)
+        return np.abs(self.V[subnet] - potential)
+        
+    def step_voltage_map(self, x, y, step_size=1, progress=None):
+        """ Find step voltage on a grid of points
+        
+            x, y: Coordinates of the grid, see surface_potential_map(). The
+                  spacing must be equal along x and y, and not more than half
+                  of the step size.
+            step_size: Step size for step voltage calculation (m)
+            progress: Function to report progress, see generate_model()
+            Returns: Array of voltages, V[row, column]
+        """
+        x = np.array(x, dtype=float)
+        y = np.array(y, dtype=float)
+        
+        # Check the spacing of the points
+        spacing = x[1] - x[0]
+        all_spacings = np.concatenate((np.diff(x), np.diff(y)))
+        if np.any(np.abs(all_spacings - spacing) > 1e-6*spacing):
+            raise ValueError('The points must be evenly spaced')
+        if spacing > step_size/2*(1 + 1e-9):
+            raise ValueError('The spacing must not be more than half a step')
+            
+        # Extend the grid by one step on all sides, so that a step outwards
+        # from the points at the edge is covered also
+        n = int(np.ceil(round(step_size/spacing, 9)))
+        margin = spacing*np.arange(1, n+1)
+        x_ext = np.concatenate((x[0] - margin[::-1], x, x[-1] + margin))
+        y_ext = np.concatenate((y[0] - margin[::-1], y, y[-1] + margin))
+        V = self.surface_potential_map(x_ext, y_ext, progress)
+        
+        # Find step voltages and remove the added points
+        V_step = self._get_step_voltages(V, 1/spacing, step_size)
+        return V_step[n:-n, n:-n]
+        
+    def _get_step_voltages(self, V, mesh_no, step_size):
+        """ Find the highest voltage between each grid point and the points one
+            step away from it
+            
+            V: Potentials on a grid, V[row, column]
+            mesh_no: Number of grid points per m
+            step_size: Step size (m)
+            Returns: Array of step voltages. The values less than one step from
+                     the edge of the grid are not valid.
+        """
+        # Compute step voltage array in various directions
+        # Each direction is used forwards and backwards, 16 directions in all
+        directions = np.array([(1,0) , (0,1),
+                               (0.707,0.707), (-0.707, 0.707),
+                               (0.5, 0.866), (-0.5, 0.866),
+                               (0.866, 0.5), (-0.866, 0.5)])
+        step_array = np.round(directions * mesh_no * step_size)
+        V_steps = np.zeros((*V.shape, directions.shape[0]))
+        for slno, shift_values in enumerate(step_array.astype('i')):
+            x_shift, y_shift = shift_values
+            # Shift the grid by one step, so that each point is compared with the
+            # points one step ahead and one step behind
+            # V is indexed [y, x]
+            V0 = np.roll(V, (-y_shift, -x_shift), axis=(0, 1))
+            V1 = np.roll(V, (y_shift, x_shift), axis=(0, 1))
+            # Rounding the shift to whole samples changes the step length
+            # slightly; scale the difference back to step_size.
+            scale = step_size*mesh_no/np.hypot(x_shift, y_shift)
+            V_steps[:,:,slno] = scale*np.maximum(np.absolute(V0-V),
+                                                 np.absolute(V1-V))
+            
+        return np.max(V_steps, axis=2)
         
     def mesh_voltage(self, polygon_points, mesh_no=10, 
                      plot=False, plot_type='fill', levels=10, grid_spacing=1,
@@ -1589,24 +1695,7 @@ class Network:
         flags = points_in_polygon(index_array, polygon_array).reshape((grid[1], grid[0]))
         
         # Compute step voltage array in various directions
-        directions = np.array([(1,0) , (0,1),
-                               (0.707,0.707), (-0.707, 0.707),
-                               (0.5, 0.866), (-0.5, 0.866),
-                               (0.866, 0.5), (-0.866, 0.5)])
-        step_array = np.round(directions * mesh_no * step_size)
-        V_steps = np.zeros((y_samples, x_samples, directions.shape[0]))
-        for slno, shift_values in enumerate(step_array.astype('i')):
-            x_shift, y_shift = shift_values
-            # V is indexed [y, x]
-            V0 = np.roll(V, (-y_shift, -x_shift), axis=(0, 1))
-            V1 = np.roll(V, (y_shift, x_shift), axis=(0, 1))
-            # Rounding the shift to whole samples changes the step length
-            # slightly; scale the difference back to step_size.
-            scale = step_size*mesh_no/np.hypot(x_shift, y_shift)
-            V_steps[:,:,slno] = scale*np.maximum(np.absolute(V0-V),
-                                                 np.absolute(V1-V))
-            
-        V_step = np.max(V_steps, axis=2)
+        V_step = self._get_step_voltages(V, mesh_no, step_size)
         
         # Mask required values
         V_masked = V_step * flags

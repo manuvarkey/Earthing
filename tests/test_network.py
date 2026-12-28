@@ -211,3 +211,29 @@ def test_not_physical_solution_is_an_error():
     network.A[:-1, :-1] *= -1
     with pytest.raises(ValueError):
         network.solve_model()
+
+
+def test_step_map_agrees_with_step_voltage():
+    network = _solved(lambda n: n.add_mesh([0, 0, -.5], 10, 10, 3, 3, .05), .25)
+    network.set_currents([1000])
+    corner = library.rectangle((-1, -1), 2, 2)
+    _place, expected = network.step_voltage(corner, mesh_no=10)
+    x = np.linspace(-1, 1, 21)
+    assert network.step_voltage_map(x, x).max() == pytest.approx(expected, abs=.001)
+
+
+def test_maps_agree_with_the_potential_at_points():
+    network = _solved(lambda n: n.add_mesh([0, 0, -.5], 10, 10, 3, 3, .05), .25)
+    x, y = np.array([-3., 2., 5.]), np.array([1., 7.])
+    potential = network.surface_potential_map(x, y)
+    assert potential.shape == (2, 3)
+    assert potential[1, 0] == pytest.approx(network.get_point_potential(np.array([-3., 7., 0.])), rel=.01)
+    assert network.surface_potential_points([-3.], [7.])[0] == pytest.approx(potential[1, 0])
+    assert network.touch_voltage_map(x, y) == pytest.approx(network.V[0] - potential)
+    # Any currents: the map is the sum of the maps of the subnets
+    network = _two_networks()
+    maps = []
+    for currents in ([100, 0], [0, -30], [100, -30]):
+        network.set_currents(currents)
+        maps.append(network.surface_potential_map(x, y))
+    assert maps[2] == pytest.approx(maps[0] + maps[1])
