@@ -109,7 +109,8 @@ grid_current = 1000.0     # A
 network = Network(soil_resistivity, grid_current)
 
 # Start point, X/Y dimensions, number of conductors in each direction,
-# and conductor strip width (all dimensions in metres).
+# and conductor strip width (all dimensions in metres). For a round
+# conductor, use twice its diameter as the width.
 network.add_mesh(
     loc=(0.0, 0.0, -0.5),
     Lx=20.0,
@@ -129,7 +130,7 @@ print("Ground potential rise (V):", network.gpr())
 
 The example demonstrates the call sequence; it is not a validated design or a recommended grid layout. Refine the discretisation and compare results for convergence before using a model.
 
-Discretisation size sets the accuracy of the result. Each segment is modelled as a flat disc, so the best step depends on conductor size:
+Discretisation size sets the accuracy of the result. By default each segment is modelled as a circular plate, so the best step depends on conductor size:
 
 - Rods: a step of about 3–4 rod diameters gives minimum error (within 1 % of ENA S34 Formula R1). Smaller steps make the error grow again.
 - Strips: a step of about 4–8 strip widths keeps an isolated strip within about 3 %.
@@ -149,8 +150,6 @@ With `lines=True` they are divided into lines instead. Each line gives off its c
 - Plate electrodes are divided into circular plates in both cases.
 
 Results with line elements agree with the commercial program CDEGS within about 2 % for the two IEEE 80-2013 Annex H grids checked. For touch voltage, circular plates gave 6 to 7 % more for the same grids. See [Line elements](../validation/README.md#line-elements-linestrue).
-
-Enter a round conductor of diameter d as a strip of width 2 × d.
 
 ```python
 network.generate_model(desc_size=0.5, lines=True)
@@ -208,7 +207,7 @@ After `generate_model()` and `solve_model()`:
 
 - `get_point_potential(loc)` evaluates potential at one coordinate.
 - `solve_surface_potential(...)` calculates surface potentials on a regular grid.
-- `solve_surface_potential_fast(...)` uses a faster approximate element-potential assumption.
+- `solve_surface_potential_fast(...)` is a faster version which treats each element as a point.
 - `surface_potential_map(x, y)`, `touch_voltage_map(x, y)` and `step_voltage_map(x, y)` return the values on a grid of points, for use in other programs.
 - `mesh_voltage(polygon_points, ...)` evaluates mesh voltage in a polygon.
 - `step_voltage(polygon_points, ...)` evaluates step voltage in a polygon.

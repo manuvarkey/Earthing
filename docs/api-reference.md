@@ -287,9 +287,9 @@ Creates a numerical earth-network model.
 | --- | --- | --- |
 | `clear_model()` | none | Clears discretised geometry, matrices, and calculated solution state. |
 | `add_subnet(Ig)` | `Ig`: current injection, A | Adds a subnet with its own current injection. |
-| `add_strip(loc_start, loc_end, w, size=None, id=None)` | start/end 3D coordinates; strip width `w`, m; `size`, `id`: see below | Adds a horizontal or sloping strip electrode between two coordinates. |
+| `add_strip(loc_start, loc_end, w, size=None, id=None)` | start/end 3D coordinates; strip width `w`, m (twice the diameter for a round conductor); `size`, `id`: see below | Adds a horizontal or sloping strip electrode between two coordinates. |
 | `add_rod(loc, radius, length, size=None, id=None)` | top coordinate; rod radius and length, m | Adds a vertical rod extending down from `loc`. |
-| `add_mesh(loc, Lx, Ly, Nx, Ny, w, size=None, id=None)` | origin; X/Y dimensions; conductor counts (at least 2 each); strip width | Adds a uniform rectangular mesh. |
+| `add_mesh(loc, Lx, Ly, Nx, Ny, w, size=None, id=None)` | origin; X/Y dimensions; conductor counts (at least 2 each); strip width, m (twice the diameter for a round conductor) | Adds a uniform rectangular mesh. |
 | `add_plate(loc, w, h, n_cap=[1,0,0], h_cap=[0,0,1], size=None, id=None)` | position; width/height; optional normal and height direction vectors | Adds a plate electrode. |
 | `mesh_geometry(desc_size=0.2, lines=False)` | element size, m; use line elements | Divides the electrodes into elements and returns the number of elements. Where two elements lie on top of each other, as at the crossing of two strips, only one is used. |
 | `generate_model(desc_size=0.25, progress=None, lines=False)` | element size, m; progress function; use line elements | Builds the system of equations. |

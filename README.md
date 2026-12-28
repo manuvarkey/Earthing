@@ -16,7 +16,7 @@ A python library for design of earthing networks in electrical substations.
 * Permissible touch and step voltage: IEEE 80 (50 kg and 70 kg) and ENA TS 41-24 Tables 1 and 2.
 * Surface, touch and step potential formulae of ENA EREC S34 (P1-P7).
 * Electrode current density limits: ENA S34 C2 (default), IS 3043 and IEEE 142.
-* Numerical earth network calculations using boundary discretisation method, validated against the EPRI results of IEEE 80 Annex B Examples 1-4.
+* Numerical earth network calculations using boundary discretisation method, validated against the EPRI results of IEEE 80 Annex B Examples 1-4 and the CDEGS results of IEEE 80-2013 Annex H Grids 1 and 2.
 * Several separate earth networks in one model, with the resistance of each and the effect of one on another.
 * Change the currents without solving the model again. Currents can have a phase angle.
 * Choice of circular plate or line elements for strips and rods.
@@ -37,7 +37,7 @@ A python library for design of earthing networks in electrical substations.
 
 - [User guide](docs/user-guide.md): installation, units, workflows, and examples.
 - [API reference](docs/api-reference.md): exported functions, parameters, return values, and `Network` methods.
-- [Validation](validation/README.md): checks against IEEE Std 80-2000, ENA EREC S34, ENA TS 41-24, IS 3043:2018 and IEEE Std 142 worked examples and tables, with the latest [report](validation/report.md).
+- [Validation](validation/README.md): checks against IEEE Std 80-2000 and 80-2013, ENA EREC S34, ENA TS 41-24, IS 3043:2018 and IEEE Std 142 worked examples and tables, with the latest [report](validation/report.md).
 
 ## Usage
 
@@ -86,7 +86,7 @@ Two cases now give an error instead of a wrong result:
 
 ## Validation
 
-`validation/` checks the package against worked examples and tables of IEEE Std 80-2000, ENA EREC S34, ENA TS 41-24, IS 3043:2018 and IEEE Std 142 (260 cases). Run:
+`validation/` checks the package against worked examples and tables of IEEE Std 80-2000 and 80-2013, ENA EREC S34, ENA TS 41-24, IS 3043:2018 and IEEE Std 142 (260 cases). Run:
 
 ```bash
 python3 validation/run_validation.py

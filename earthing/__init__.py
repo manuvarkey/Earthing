@@ -1142,7 +1142,7 @@ class Network:
         
             loc_start: Start coordinates of strip
             loc_end: End coordinates of strip
-            w: Strip width
+            w: Strip width. For a round conductor, use twice its diameter.
             size: Element size for this electrode (default: size of the model)
             id: Name to identify this electrode in results and errors
         """
@@ -1176,7 +1176,7 @@ class Network:
             Ly: maximum length of the grid in the y direction (m)
             Nx: number of grid conductors in x direction
             Ny: number of grid conductors in y direction
-            w: Strip width
+            w: Strip width. For a round conductor, use twice its diameter.
             size: Element size for the mesh (default: size of the model)
             id: Name to identify the mesh in results and errors
         """

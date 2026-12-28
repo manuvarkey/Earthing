@@ -33,6 +33,7 @@ Other options for `run_validation.py`:
 | Short name | Document |
 | --- | --- |
 | IEEE 80 | IEEE Std 80-2000, *IEEE Guide for Safety in AC Substation Grounding* |
+| IEEE 80-2013 | IEEE Std 80-2013, Annex H. The values were read from a published copy of its tables, see [Line elements](#line-elements-linestrue) |
 | IEEE 142 | IEEE Std 142-2007, *Grounding of Industrial and Commercial Power Systems* (Table 4-5, Eq. 4.2) |
 | ENA S34 | ENA EREC S34 Issue 2 (2018), *Assessing the rise of earth potential at electrical installations* |
 | ENA TS 41-24 | ENA TS 41-24 Issue 2 (2018), *Main earthing systems in substations* |
@@ -71,8 +72,8 @@ Reference values were copied from these documents. Each case in `cases.py` recor
 
 #### How the solver checks work
 
-1. **Solve.** The electrode geometry is split into segments of length Δ, and each segment is modelled as a flat disc of equal area. An image disc above ground models the soil surface. The solver finds the current leaking from each disc so that every disc is at the same potential (the GPR) and the currents add up to the injected current Ig. Resistance is R = GPR / Ig.
-2. **Surface potential.** The potential at a point on the ground surface is the sum of the disc currents times their potential coefficients (direct and image).
+1. **Solve.** The electrode geometry is split into segments of length Δ, and each segment is modelled as a circular plate of equal area, or as a line with `lines=True`. An image of each element above ground models the soil surface. The solver finds the current leaking from each element so that every element is at the same potential (the GPR) and the currents add up to the injected current Ig. Resistance is R = GPR / Ig.
+2. **Surface potential.** The potential at a point on the ground surface is the sum of the element currents times their potential coefficients (direct and image).
 3. **Touch (mesh) voltage** is GPR minus the surface potential, at a point inside a grid mesh. Two versions are checked:
    - *IEEE 80 definition:* at the centre of the corner mesh, computed with `get_point_potential`. This is how IEEE 80 and EPRI define it, so it is the like-for-like comparison.
    - *Worst case:* the largest value anywhere in the corner mesh, from `Network.mesh_voltage` (0.1 m sampling). This is higher than the centre value and is what a design check would use.
@@ -208,7 +209,7 @@ The package offers more than one formula for some electrodes. Results differ:
 
 ## Choosing the solver step size
 
-By default `generate_model` models each conductor segment as a flat disc. The error depends on the step size Δ relative to the conductor size, and it does not keep falling as Δ gets smaller: below the best step it grows again.
+By default `generate_model` models each conductor segment as a circular plate. The error depends on the step size Δ relative to the conductor size, and it does not keep falling as Δ gets smaller: below the best step it grows again.
 
 | Electrode | Best step | Error at best step | Error at other steps |
 | --- | --- | --- | --- |
