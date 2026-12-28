@@ -74,6 +74,7 @@ Existing programs work as before. Some results change because the earlier ones w
 - **Crossing strips:** two elements could lie on top of each other where strips cross. The solution then failed or gave a wrong value. The second element is now left out.
 - **Plates at an angle to the x and y axes:** the distance to the plate was calculated wrongly.
 - **Electrodes of different sizes in one network:** results change slightly, by 0.03 % or less in the validation examples.
+- **Points on the edge of the polygon:** `mesh_voltage` and `step_voltage` now include all of them. Some were left out before, so the highest value can be slightly higher.
 - **`mesh_voltage` with negative currents:** it now returns the size of the voltage.
 
 `generate_model` is now as fast as `generate_model_fast`. Both names do the same calculation.
