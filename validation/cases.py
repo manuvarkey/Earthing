@@ -987,6 +987,46 @@ def _ieee_l_grid_network(delta=DELTA, lines=False):
     return n
 
 
+# IEEE 80 Annex B.6 (Figure B.7): 91.44 m square grid with unequal spacing, the
+# same in both directions, and 25 rods of 9.2 m. Positions read from the figure.
+IEEE_B6_CONDUCTORS = (0, 3.048, 12.192, 24.384, 45.72, 67.056, 79.248, 88.392, 91.44)
+IEEE_B6_RODS = (0, 12.192, 45.72, 79.248, 91.44)
+
+
+@functools.lru_cache(maxsize=None)
+def _ieee_b6_network():
+    n = e.Network(300, 1000)
+    for c in IEEE_B6_CONDUCTORS:
+        n.add_strip([0, c, -0.5], [91.44, c, -0.5], IEEE_STRIP_W)
+        n.add_strip([c, 0, -0.5], [c, 91.44, -0.5], IEEE_STRIP_W)
+    for x in IEEE_B6_RODS:
+        for y in IEEE_B6_RODS:
+            n.add_rod([x, y, -0.5], IEEE_ROD_RADIUS, 9.2)
+    n.generate_model(DELTA_LINES, lines=True)
+    n.solve_model()
+    return n
+
+
+@functools.lru_cache(maxsize=None)
+def _s34_network():
+    """ENA S34 case study 1 (Figure 7): 30 m x 20 m grid of 10 mm round
+    conductor at 0.6 m depth, with ten rods of 3.6 m and 16 mm diameter."""
+    n = e.Network(75, 1477)
+    n.add_mesh([0, 0, -0.6], 30, 20, 2, 4, 2 * 0.01)
+    for x, y in ((0, 0), (10, 0), (20, 0), (30, 0), (0, 10), (30, 10),
+                 (0, 20), (10, 20), (20, 20), (30, 20)):
+        n.add_rod([x, y, -0.6], 0.008, 3.6)
+    n.generate_model(DELTA_LINES, lines=True)
+    n.solve_model()
+    return n
+
+
+def _touch_percent(n, x, y):
+    """Touch voltage at a point, in percent of the grid voltage"""
+    gpr = n.gpr()[0]
+    return 100 * (gpr - n.get_point_potential([x, y, 0])) / gpr
+
+
 # IEEE 80-2013 Annex H, Grids 1 and 2: 70 m x 70 m, 14 m mesh, 2/0 copper at
 # 0.5 m depth in soil of 140 ohm-m. Grid 2 has 20 rods of 7.5 m on the perimeter.
 # The annex gives results of commercial programs. The values were read from the
@@ -1328,7 +1368,7 @@ def _numerical_cases() -> List[Case]:
                   "voltages: 1 % of the resistance is about 5 % of it."
                   + (" 10.4 % below EPRI, outside the +/-10 % of the other examples, so informational. "
                      "The same model agrees with CDEGS within 0.4 % for IEEE 80-2013 Annex H "
-                     "(NUM-lines-AnnexH), so the difference is likely due to the EPRI input. "
+                     "(NUM-lines-AnnexH). The cause of the difference is not known. "
                      "See validation/README.md, Line elements." if name == "B3" else ""))))
         if corners is not None:
             cases.append(Case(
@@ -1360,6 +1400,39 @@ def _numerical_cases() -> List[Case]:
                 "NUM-lines-AnnexH-{}-{}".format(grid, name), IEEE80_2013, "Annex H, Grid {}".format(grid),
                 "Network, line sources: {}, Annex H Grid {}".format(what, grid),
                 "Network.generate_model", func, ref, unit, rtol=tol, kind=NUMERICAL, note=note))
+
+    # IEEE 80 Annex B.6, exhibit 2, against EPRI
+    b6 = ("Reference is the EPRI TR-100622 result quoted in IEEE 80 Annex B.6. Positions read from "
+          "Figure B.7. Rod diameter is not stated; 16 mm is assumed. Informational: the plot of the "
+          "EPRI result (Figure B.8) has a surface potential above 100 % of the grid voltage, which "
+          "is not possible, so the reference is approximate.")
+    for name, what, func, ref, unit in (
+        ("Rg", "resistance", lambda: _ieee_b6_network().get_resistance()[0], 1.416, "ohm"),
+        ("Em-corner", "touch voltage at centre of corner mesh, % of grid voltage",
+         lambda: _touch_percent(_ieee_b6_network(), 1.524, 1.524), 9.29, "%"),
+        ("Em-largest", "touch voltage at centre of largest mesh, % of grid voltage",
+         lambda: _touch_percent(_ieee_b6_network(), 35.052, 35.052), 17.08, "%"),
+    ):
+        cases.append(Case(
+            "NUM-lines-IEEE80-B6-{}".format(name), IEEE80, "Annex B.6 (EPRI comparison)",
+            "Network, line sources: {}, unequally spaced grid".format(what),
+            "Network.generate_model", func, ref, unit, rtol=None, kind=NUMERICAL, note=b6))
+
+    # ENA S34 case study 1 against the computer results it quotes
+    s34 = ("Reference: computer result quoted by S34, which does not name the program and gives whole "
+           "percentages only. Informational.")
+    for name, what, clause, point, ref, extra in (
+        ("internal", "at centre of corner mesh", "6.1.6 (p. 26)", (5, 10), 30, ""),
+        ("side", "1 m outside the middle of the long side", "6.1.4 (p. 26)", (15, -1), 24, ""),
+        ("corner", "1 m outside the corner, along the bisector", "6.1.4 (p. 26)", (-_D, -_D), 33,
+         " S34 does not say in which direction the 1 m is measured at the corner."),
+    ):
+        cases.append(Case(
+            "NUM-lines-S34-touch-{}".format(name), S34, clause,
+            "Network, line sources: touch voltage {}, % of grid voltage".format(what),
+            "Network.get_point_potential",
+            (lambda point=point: _touch_percent(_s34_network(), *point)), ref, "%",
+            rtol=None, kind=NUMERICAL, note=s34 + extra))
 
     # The result must not depend on the element size: Example 3 at 1 m and 0.5 m
     settled = [("lines", True, 0.01), ("discs", False, None)]

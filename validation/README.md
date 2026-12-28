@@ -2,7 +2,7 @@
 
 This folder checks the `earthing` package against worked examples, tables and formulas from published earthing standards.
 
-**Current status:** 260 cases, 243 pass, 0 fail, 17 informational. See [report.md](report.md) for every case.
+**Current status:** 266 cases, 243 pass, 0 fail, 23 informational. See [report.md](report.md) for every case.
 
 ## Quick start
 
@@ -124,7 +124,7 @@ The IEEE 80 Annex B examples compared with the EPRI results, with a step of 0.5 
 | 3 | −1.0 % | **−10.4 %** (informational) | +5.1 % |
 | 4 | −1.0 % | −8.6 % | +2.0 % |
 
-The touch voltages are 6 to 10 % below the EPRI values. The checks below show that this is most likely due to the input used by EPRI, and not to the line elements.
+The touch voltages are 6 to 10 % below the EPRI values. The checks below show that line elements agree with other programs. The cause of the difference from EPRI is not known.
 
 **1. Line elements agree with commercial programs.** IEEE 80-2013 Annex H gives results of several programs for two grids in uniform soil (70 m × 70 m, 14 m mesh, 2/0 copper, 140 Ω·m):
 
@@ -139,11 +139,21 @@ The touch voltages are 6 to 10 % below the EPRI values. The checks below show th
 | Touch, worst in mesh (V) | 149.6 | 151.3 | 150.2 | 154.0 | 149.9 | 158.1 |
 | Step, corner (V) | 70.7 | 71.5 | 72.4 | 79.3 | 70.7 | 69.4 |
 
-The values of the programs were read from a [copy of the tables](https://www.easypower.com/resources/article/xgslab-ieee-std-80-benchmarks). The conductor is taken as 10.5 mm and the rods as 16 mm in diameter. The rod diameter is an assumption.
+The values of the programs were read from a [copy of the tables](https://www.easypower.com/resources/article/xgslab-ieee-std-80-benchmarks). The conductor is taken as 10.5 mm, the diameter IEEE 80 Annex B.1 gives for 2/0 stranded copper. The rods are taken as 16 mm in diameter, which is an assumption.
+
+ENA S34 also quotes computer results, for the 30 m × 20 m grid with ten rods of its case study 1. It does not name the program. Touch voltage in percent of the grid voltage:
+
+| Location | S34 | Lines, 0.5 m |
+| --- | --- | --- |
+| Centre of the corner mesh | 30 % | 32.0 % |
+| 1 m outside, middle of the long side | 24 % | 26.1 % |
+| 1 m outside the corner, along the bisector | 33 % | 34.1 % |
+
+Lines are slightly higher here, which is the safe side. The cases are informational, because S34 gives whole percentages only and does not say in which direction the 1 m is measured at the corner.
 
 **2. Only the grid voltage differs from EPRI.** The surface potential at the mesh centre agrees within 0.5 % in all four Annex B examples. The grid voltage is about 1 % lower. Touch voltage is the small difference between the two, so this 1 % becomes 6 to 10 %. The grid voltage depends on the conductor diameter, but the surface potential hardly does.
 
-**3. A smaller conductor gives the EPRI results.** Annex B states a conductor diameter of 10 mm, and does not state the rod diameter. With a 5 mm conductor and 10 mm rods, all four examples agree with EPRI (step 1 m):
+**3. A smaller conductor gives the EPRI results for Examples 1 to 4.** Annex B states a conductor diameter of 10 mm, and does not state the rod diameter of these examples. With a 5 mm conductor and 10 mm rods, all four examples agree with EPRI (step 1 m):
 
 | Example | Resistance | Touch, mesh centre | Step, corner bisector |
 | --- | --- | --- | --- |
@@ -152,9 +162,19 @@ The values of the programs were read from a [copy of the tables](https://www.eas
 | 3 | +0.1 % | −0.5 % | +5.9 % |
 | 4 | +0.2 % | +0.2 % | +0.3 % |
 
-One possible reason is that the radius of the conductor (5 mm) was entered as its diameter in the EPRI input. This cannot be confirmed without the EPRI input data.
+EPRI may have used a smaller conductor: the radius (5 mm) entered as the diameter, or the minimum copper size of 4.7 mm that Annex B.1 calculates first. This cannot be confirmed without the EPRI input data, and the next check does not support it.
 
-**Circular plates agree with EPRI by coincidence.** They give a grid voltage that is too high at a step of 0.2 m, and it is still falling at that step. This cancels the difference above. For the Annex H grids they are 6 to 7 % above CDEGS, which is on the safe side. Touch voltage of Example 3 (EPRI: 519.4 V):
+**4. A smaller conductor does not explain exhibit B.6.** This is a 91.44 m square grid with unequal spacing and 25 rods:
+
+| | EPRI | Lines, 0.5 m |
+| --- | --- | --- |
+| Resistance | 1.416 Ω | 1.462 Ω (+3.3 %) |
+| Touch, centre of corner mesh (% of grid voltage) | 9.29 % | 8.58 % (−7.7 %) |
+| Touch, centre of largest mesh (% of grid voltage) | 17.08 % | 15.39 % (−9.9 %) |
+
+The resistance is above EPRI here, and a smaller conductor would raise it further. The plot of the EPRI result (Figure B.8) has a surface potential slightly above 100 % of the grid voltage, which is not possible, so the EPRI results are approximate.
+
+**Circular plates agree with EPRI by coincidence.** They give a grid voltage that is too high at a step of 0.2 m, and it is still falling at that step. For Examples 1 to 4 this cancels the difference above. For the Annex H grids they are 6 to 7 % above CDEGS, which is on the safe side. Touch voltage of Example 3 (EPRI: 519.4 V):
 
 | Step | Lines | Circular plates |
 | --- | --- | --- |

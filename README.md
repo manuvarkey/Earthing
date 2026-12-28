@@ -86,7 +86,7 @@ Two cases now give an error instead of a wrong result:
 
 ## Validation
 
-`validation/` checks the package against worked examples and tables of IEEE Std 80-2000 and 80-2013, ENA EREC S34, ENA TS 41-24, IS 3043:2018 and IEEE Std 142 (260 cases). Run:
+`validation/` checks the package against worked examples and tables of IEEE Std 80-2000 and 80-2013, ENA EREC S34, ENA TS 41-24, IS 3043:2018 and IEEE Std 142 (266 cases). Run:
 
 ```bash
 python3 validation/run_validation.py
