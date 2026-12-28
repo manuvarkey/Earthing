@@ -17,6 +17,10 @@ A python library for design of earthing networks in electrical substations.
 * Surface, touch and step potential formulae of ENA EREC S34 (P1-P7).
 * Electrode current density limits: ENA S34 C2 (default), IS 3043 and IEEE 142.
 * Numerical earth network calculations using boundary discretisation method, validated against the EPRI results of IEEE 80 Annex B Examples 1-4.
+* Several separate earth networks in one model, with the resistance of each and the effect of one on another.
+* Change the currents without solving the model again. Currents can have a phase angle.
+* Choice of circular plate or line elements for strips and rods.
+* Surface potential, touch voltage and step voltage on a grid of points, for use in other programs.
 * 3D plotting of electrode geometry used for design.
 * 3D plotting of current density distribution for the earth network.
 * 2D/3D plotting of surface potential distribution.
@@ -63,9 +67,25 @@ Recent versions changed some default formulae. Pass `method=` to keep the earlie
 
 `Descrete*` classes and `descretise()` are renamed `Discrete*` and `discretise()`; the old names still work with a `DeprecationWarning`.
 
+### Changes in 2.1
+
+Existing programs work as before. Some results change because the earlier ones were wrong:
+
+- **Crossing strips:** two elements could lie on top of each other where strips cross. The solution then failed or gave a wrong value. The second element is now left out.
+- **Plates at an angle to the x and y axes:** the distance to the plate was calculated wrongly.
+- **Electrodes of different sizes in one network:** results change slightly, by 0.03 % or less in the validation examples.
+- **`mesh_voltage` with negative currents:** it now returns the size of the voltage.
+
+`generate_model` is now as fast as `generate_model_fast`. Both names do the same calculation.
+
+Two cases now give an error instead of a wrong result:
+
+- `ElectrodesTouchError`: strips or rods of two subnets touch each other.
+- `ValueError`: the solution is not physically possible, for example a negative resistance.
+
 ## Validation
 
-`validation/` checks the package against worked examples and tables of IEEE Std 80-2000, ENA EREC S34, ENA TS 41-24, IS 3043:2018 and IEEE Std 142 (231 cases). Run:
+`validation/` checks the package against worked examples and tables of IEEE Std 80-2000, ENA EREC S34, ENA TS 41-24, IS 3043:2018 and IEEE Std 142 (252 cases). Run:
 
 ```bash
 python3 validation/run_validation.py
@@ -78,5 +98,5 @@ See [validation/README.md](validation/README.md) for coverage, tolerances, solve
 
 * Python 3
 * Numpy
-* Matplotlib
+* Matplotlib (loaded only for plots)
 

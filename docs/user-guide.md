@@ -135,7 +135,25 @@ Discretisation size sets the accuracy of the result. Each segment is modelled as
 - Strips: a step of about 4–8 strip widths keeps an isolated strip within about 3 %.
 - Plates: a step of side / 5 or smaller.
 
-Use one step for the whole network, chosen for the most sensitive electrode. Memory grows with the square of the element count. See [Choosing the solver step size](../validation/README.md#choosing-the-solver-step-size) for the measured errors.
+Choose the step of the network for the most sensitive electrode, or give an electrode its own with `size=`. Memory grows with the square of the element count. See [Choosing the solver step size](../validation/README.md#choosing-the-solver-step-size) for the measured errors.
+
+#### Line elements
+
+Strips and rods are normally divided into circular plates. The result then depends on the element size, and gets worse if the elements are made too small.
+
+With `lines=True` they are divided into lines instead. Each line gives off its current evenly along its length.
+
+- The result settles to a fixed value as the elements are made smaller.
+- Larger elements can be used: 0.5 m to 1 m for a grid.
+- Do not make the elements shorter than the radius of the conductor.
+- Plate electrodes are divided into circular plates in both cases.
+
+Touch voltages with line elements are 6 to 10 % below the published values for the IEEE 80 examples. Read [Line elements](../validation/README.md#line-elements-linestrue) before using them in a design.
+
+```python
+network.generate_model(desc_size=0.5, lines=True)
+network.solve_model()
+```
 
 ### Add individual electrodes
 
@@ -165,6 +183,23 @@ network.solve_model()
 
 Use `add_subnet(Ig)` to add another subnet and its current injection before adding that subnet's geometry. The `+` operator also combines two `Network` objects. Each subnet is assigned its own potential in the solved model.
 
+`resistance_matrix()` gives the resistance of each subnet, and the voltage that a current in one subnet causes on another. Use `set_currents()` to change the currents after the model is solved. This is quick, as the model is not solved again:
+
+```python
+network = Network(rho=100.0, Ig=1.0)
+network.add_mesh((0.0, 0.0, -0.5), 10.0, 10.0, 3, 3, 0.05, id="grid")
+network.add_subnet(0.0)
+network.add_rod((15.0, 5.0, -0.5), 0.008, 3.0, size=0.3, id="rod")
+network.generate_model(0.5, lines=True)
+network.solve_model()
+
+print(network.resistance_matrix())
+network.set_currents([100.0, -30.0])
+print(network.gpr())
+```
+
+Strips and rods of two subnets must not touch each other. If they do, the calculation stops with `ElectrodesTouchError`.
+
 ## 5. Potential calculations and plots
 
 After `generate_model()` and `solve_model()`:
@@ -172,6 +207,7 @@ After `generate_model()` and `solve_model()`:
 - `get_point_potential(loc)` evaluates potential at one coordinate.
 - `solve_surface_potential(...)` calculates surface potentials on a regular grid.
 - `solve_surface_potential_fast(...)` uses a faster approximate element-potential assumption.
+- `surface_potential_map(x, y)`, `touch_voltage_map(x, y)` and `step_voltage_map(x, y)` return the values on a grid of points, for use in other programs.
 - `mesh_voltage(polygon_points, ...)` evaluates mesh voltage in a polygon.
 - `step_voltage(polygon_points, ...)` evaluates step voltage in a polygon.
 - `plot_surface_potential(...)` plots previously calculated surface-potential data.
@@ -183,7 +219,8 @@ The plotting methods use Matplotlib. Surface-potential calculation methods popul
 
 - Use the standalone resistance and safety-limit functions for quick calculations based on their stated equations.
 - Use `Network` when electrode geometry and spatial potential distribution matter.
-- Use `generate_model_fast()` or `solve_surface_potential_fast()` only when their approximation is suitable for the engineering question. Compare against the standard method for representative cases.
+- `generate_model_fast()` and `generate_model()` do the same calculation.
+- `solve_surface_potential_fast()` and the grid functions above treat each element as a point. This is less accurate very close to an electrode. Check such points with `get_point_potential()`.
 - Use mesh and step voltage calculations to investigate local voltage gradients in the selected polygon.
 
 ## 7. Existing worked examples
