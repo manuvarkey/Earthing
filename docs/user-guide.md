@@ -120,8 +120,8 @@ network.add_mesh(
     w=0.05,
 )
 
-# Discretisation size controls the numerical model resolution.
-network.generate_model(desc_size=0.5)
+# Divide the electrodes into elements and form the equations.
+network.generate_model()
 network.solve_model()
 
 print("Grid resistance (ohm):", network.get_resistance())
@@ -130,28 +130,20 @@ print("Ground potential rise (V):", network.gpr())
 
 The example demonstrates the call sequence; it is not a validated design or a recommended grid layout. Refine the discretisation and compare results for convergence before using a model.
 
-Discretisation size sets the accuracy of the result. By default each segment is modelled as a circular plate, so the best step depends on conductor size:
+The defaults suit most networks: strips and rods are divided into lines of about 0.5 m, and each electrode into at least 10 elements.
 
-- Rods: a step of about 3–4 rod diameters gives minimum error (within 1 % of ENA S34 Formula R1). Smaller steps make the error grow again.
-- Strips: a step of about 4–8 strip widths keeps an isolated strip within about 3 %.
-- Plates: a step of side / 5 or smaller.
+#### Element size
 
-Choose the step of the network for the most sensitive electrode, or give an electrode its own with `size=`. Memory grows with the square of the element count. See [Choosing the solver step size](../validation/README.md#choosing-the-solver-step-size) for the measured errors.
-
-#### Line elements
-
-Strips and rods are normally divided into circular plates. The result then depends on the element size, and gets worse if the elements are made too small.
-
-With `lines=True` they are divided into lines instead. Each line gives off its current evenly along its length.
+With the default `lines=True`, strips and rods are divided into lines. Each line gives off its current evenly along its length.
 
 - The result settles to a fixed value as the elements are made smaller.
-- Larger elements can be used: 0.5 m to 1 m for a grid.
-- Do not make the elements shorter than the radius of the conductor.
-- Plate electrodes are divided into circular plates in both cases.
+- 0.5 m to 1 m is enough for a grid.
+- Do not give an electrode a `size` below the radius of the conductor.
+- Plate electrodes are divided into circular plates.
 
-One element size does not suit all electrodes. 0.5 m is fine for a large grid, but divides a 0.6 m plate into 4 pieces only. With `min_pieces=10`, each electrode is divided into at least 10 pieces along its length, or along the shorter side of a plate or mesh:
+One element size does not suit all electrodes. 0.5 m is fine for a large grid, but divides a 0.6 m plate into 4 pieces only. With the default `min_pieces=10`, each electrode is divided into at least 10 pieces along its length, or along the shorter side of a plate or mesh:
 
-| Electrode, 100 Ω·m | 0.5 m | 0.5 m with `min_pieces=10` |
+| Electrode, 100 Ω·m | 0.5 m, `min_pieces=None` | 0.5 m, `min_pieces=10` |
 | --- | --- | --- |
 | Plate 0.6 m × 0.6 m | +3.3 % | +0.2 % |
 | Strip 1 m | +4.3 % | +1.1 % |
@@ -161,8 +153,19 @@ The table gives the error of the resistance, against a very fine division.
 
 Results with line elements agree with the commercial program CDEGS within about 2 % for the two IEEE 80-2013 Annex H grids checked. For touch voltage, circular plates gave 6 to 7 % more for the same grids. See [Line elements](../validation/README.md#line-elements-linestrue).
 
+Memory grows with the square of the number of elements. Use a larger `desc_size` for very large grids.
+
+#### Circular plate elements
+
+With `lines=False`, strips and rods are divided into circular plates, as in versions before 3.0. The result then depends on the element size, and gets worse if the elements are made too small:
+
+- Rods: 3 to 4 rod diameters give the smallest error.
+- Strips: 4 to 8 strip widths.
+
+See [Choosing the solver step size](../validation/README.md#choosing-the-solver-step-size) for the measured errors. For the settings of earlier versions:
+
 ```python
-network.generate_model(desc_size=0.5, lines=True, min_pieces=10)
+network.generate_model(0.25, lines=False, min_pieces=None)
 network.solve_model()
 ```
 
@@ -201,7 +204,7 @@ network = Network(rho=100.0, Ig=500.0)
 # Round conductor of 10 mm: the width is twice the diameter.
 network.add_mesh((0.0, 0.0, -0.5), 10.0, 10.0, 3, 3, 0.02, id="grid", is_round=True)
 network.add_rod((0.0, 0.0, -0.5), 0.008, 3.0, id="rod")
-network.generate_model(0.5, lines=True)
+network.generate_model()
 network.solve_model()
 
 limit = max_current_density(rho=100.0, t=1.0)
@@ -225,7 +228,7 @@ network = Network(rho=100.0, Ig=1.0)
 network.add_mesh((0.0, 0.0, -0.5), 10.0, 10.0, 3, 3, 0.05, id="grid")
 network.add_subnet(0.0)
 network.add_rod((15.0, 5.0, -0.5), 0.008, 3.0, size=0.3, id="rod")
-network.generate_model(0.5, lines=True)
+network.generate_model()
 network.solve_model()
 
 print(network.resistance_matrix())
@@ -257,7 +260,7 @@ from earthing import Network, rectangle
 
 network = Network(rho=100.0, Ig=400.0)
 network.add_mesh((0.0, 0.0, -0.5), 10.0, 10.0, 3, 3, 0.02)
-network.generate_model(0.5, lines=True)
+network.generate_model()
 network.solve_model()
 
 fence = rectangle((-1.0, -1.0), 12.0, 12.0)   # 1 m outside the mesh

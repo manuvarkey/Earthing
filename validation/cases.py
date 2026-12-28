@@ -864,7 +864,7 @@ def _ts4124_cases() -> List[Case]:
 def _rod_network(delta, lines=False):
     n = e.Network(75, 1000)
     n.add_rod([0, 0, 0], 0.008, 3.6)
-    n.generate_model(delta, lines=lines)
+    n.generate_model(delta, lines=lines, min_pieces=None)
     n.solve_model()
     return n
 
@@ -873,7 +873,7 @@ def _rod_network(delta, lines=False):
 def _rod_network_i200():
     n = e.Network(75, 200)
     n.add_rod([0, 0, 0], 0.008, 3.6)
-    n.generate_model(DELTA_ROD_FINE)
+    n.generate_model(DELTA_ROD_FINE, lines=False, min_pieces=None)
     n.solve_model()
     return n
 
@@ -884,7 +884,7 @@ def _two_subnet_network():
     n.add_rod([0, 0, 0], 0.008, 3.6)
     n.add_subnet(0)
     n.add_rod([20, 0, 0], 0.008, 3.6)
-    n.generate_model(DELTA_ROD_FINE)
+    n.generate_model(DELTA_ROD_FINE, lines=False, min_pieces=None)
     n.solve_model()
     return n
 
@@ -893,7 +893,7 @@ def _two_subnet_network():
 def _plate_network(delta):
     n = e.Network(100, 1000)
     n.add_plate([0, 0, -0.5], 1, 1, n_cap=[0, 0, 1], h_cap=[1, 0, 0])
-    n.generate_model(delta)
+    n.generate_model(delta, lines=False, min_pieces=None)
     n.solve_model()
     return n
 
@@ -902,7 +902,7 @@ def _plate_network(delta):
 def _strip_network(delta, lines=False):
     n = e.Network(100, 1000)
     n.add_strip([0, 0, -0.5], [20, 0, -0.5], 0.025)
-    n.generate_model(delta, lines=lines)
+    n.generate_model(delta, lines=lines, min_pieces=None)
     n.solve_model()
     return n
 
@@ -933,7 +933,7 @@ def _ieee_grid_network(with_rods, strip_w=IEEE_STRIP_W, delta=DELTA, lines=False
         for i in range(1, 5):
             n.add_rod([0, i * 14, -0.5], IEEE_ROD_RADIUS, 7.5)
             n.add_rod([70, i * 14, -0.5], IEEE_ROD_RADIUS, 7.5)
-    n.generate_model(delta, lines=lines)
+    n.generate_model(delta, lines=lines, min_pieces=None)
     n.solve_model()
     return n
 
@@ -954,7 +954,7 @@ def _ieee_b3_network(delta=DELTA, lines=False):
     n.add_mesh([0, 0, -0.5], 84, 63, 10, 13, IEEE_STRIP_W)
     for x, y in IEEE_B3_RODS:
         n.add_rod([x, y, -0.5], IEEE_ROD_RADIUS, 10)
-    n.generate_model(delta, lines=lines)
+    n.generate_model(delta, lines=lines, min_pieces=None)
     n.solve_model()
     return n
 
@@ -983,7 +983,7 @@ def _ieee_l_grid_network(delta=DELTA, lines=False):
         n.add_strip([0, y, z], [35, y, z], IEEE_STRIP_W)
     for x, y in IEEE_B4_RODS:
         n.add_rod([x, y, z], IEEE_ROD_RADIUS, 7.5)
-    n.generate_model(delta, lines=lines)
+    n.generate_model(delta, lines=lines, min_pieces=None)
     n.solve_model()
     return n
 
@@ -1003,7 +1003,7 @@ def _ieee_b6_network():
     for x in IEEE_B6_RODS:
         for y in IEEE_B6_RODS:
             n.add_rod([x, y, -0.5], IEEE_ROD_RADIUS, 9.2)
-    n.generate_model(DELTA_LINES, lines=True)
+    n.generate_model(DELTA_LINES, lines=True, min_pieces=None)
     n.solve_model()
     return n
 
@@ -1017,7 +1017,7 @@ def _s34_network():
     for x, y in ((0, 0), (10, 0), (20, 0), (30, 0), (0, 10), (30, 10),
                  (0, 20), (10, 20), (20, 20), (30, 20)):
         n.add_rod([x, y, -0.6], 0.008, 3.6)
-    n.generate_model(DELTA_LINES, lines=True)
+    n.generate_model(DELTA_LINES, lines=True, min_pieces=None)
     n.solve_model()
     return n
 
@@ -1046,9 +1046,27 @@ def _annex_h_network(with_rods):
             for j in range(6):
                 if i in (0, 5) or j in (0, 5):
                     n.add_rod([14 * i, 14 * j, -0.5], IEEE_ROD_RADIUS, 7.5)
-    n.generate_model(DELTA_LINES, lines=True)
+    n.generate_model(DELTA_LINES, lines=True, min_pieces=None)
     n.solve_model()
     return n
+
+
+def _default_resistance(build=None):
+    """Resistance with the default settings of generate_model(). Without build:
+    IEEE 80 Example 2."""
+    if build is None:
+        n = e.Network(400, 1908)
+        n.add_mesh([0, 0, -0.5], 70, 70, 11, 11, IEEE_STRIP_W)
+        for i in range(6):
+            for j in range(6):
+                if i in (0, 5) or j in (0, 5):
+                    n.add_rod([14 * i, 14 * j, -0.5], IEEE_ROD_RADIUS, 7.5)
+    else:
+        n = e.Network(100, 1)
+        build(n)
+    n.generate_model()
+    n.solve_model()
+    return n.V[0] / n.Ig[0]
 
 
 def _annex_h_worst_touch(with_rods):
@@ -1434,6 +1452,26 @@ def _numerical_cases() -> List[Case]:
             "Network.get_point_potential",
             (lambda point=point: _touch_percent(_s34_network(), *point)), ref, "%",
             rtol=None, kind=NUMERICAL, note=s34 + extra))
+
+    # Defaults of generate_model(), without any argument
+    for name, desc, build, ref, tol in (
+        ("rod", "3.6 m rod of 16 mm (ENA S34 R1)", lambda n: n.add_rod([0, 0, 0], 0.008, 3.6),
+         s34_r1_rod(100, 3.6, 0.016), 0.02),
+        ("strip", "20 m x 25 mm tape at 0.5 m (IEEE 142)",
+         lambda n: n.add_strip([0, 0, -0.5], [20, 0, -0.5], 0.025),
+         e.resistance_strip(100, 20, 0.5, 0.025), 0.05),
+        ("plate", "0.6 m x 0.6 m plate at 1.5 m (IEEE 142)",
+         lambda n: n.add_plate([0, 0, -1.5], 0.6, 0.6, n_cap=[0, 0, 1], h_cap=[0, 1, 0]),
+         e.resistance_plate(100, 0.36, 1.5), 0.05),
+        ("grid", "IEEE 80 Example 2 against EPRI",
+         None, 2.52, RTOL_NUM_RESISTANCE),
+    ):
+        cases.append(Case(
+            "NUM-defaults-{}".format(name), IEEE80 if name == "grid" else "Solver defaults",
+            "Annex B (EPRI comparison)" if name == "grid" else "Closed-form formula",
+            "Network with the default settings: resistance, " + desc, "Network.generate_model",
+            (lambda build=build: _default_resistance(build)), ref, "ohm", rtol=tol, kind=NUMERICAL,
+            note="generate_model() without arguments: 0.5 m, lines=True, min_pieces=10."))
 
     # The result must not depend on the element size: Example 3 at 1 m and 0.5 m
     settled = [("lines", True, 0.01), ("discs", False, None)]

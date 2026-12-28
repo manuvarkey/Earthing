@@ -19,10 +19,14 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 import earthing as library  # noqa: E402
 
 
+# Settings of the versions before 3.0: strips and rods as circular plates
+DISCS = {'lines': False, 'min_pieces': None}
+
+
 def _solved(build, size, rho=100):
     network = library.Network(rho, 1)
     build(network)
-    network.generate_model_fast(size)
+    network.generate_model_fast(size, **DISCS)
     network.solve_model()
     return network
 
@@ -88,7 +92,7 @@ def test_progress_can_stop_the_calculation():
     network = library.Network(100, 1)
     network.add_strip([0, 0, -.5], [10, 0, -.5], .05)
     with pytest.raises(Stop):
-        network.generate_model_fast(.25, progress=progress)
+        network.generate_model_fast(.25, progress=progress, **DISCS)
 
 
 def _disc_potential(element, loc):
@@ -109,7 +113,7 @@ def test_equations_and_potential_of_discs():
     network.add_strip([0, 0, -.5], [4, 1, -.8], .05)
     network.add_rod([6, 0, -.5], .008, 2)
     network.add_plate([8, 0, -1.5], 1, 1, n_cap=[1, 1, 1], h_cap=[1, -1, 0])
-    network.generate_model(.25)
+    network.generate_model(.25, **DISCS)
     elements = network.discrete_elements
     expected = [[_disc_potential(source, element.loc) for source in elements] for element in elements]
     n = len(elements)
@@ -140,7 +144,7 @@ def test_element_size_of_one_electrode():
     network = library.Network(100, 1)
     network.add_strip([0, 0, -.5], [10, 0, -.5], .05, id='strip')
     network.add_rod([10, 0, -.5], .008, 3, size=.1, id='rod')
-    network.mesh_geometry(.5)
+    network.mesh_geometry(.5, **DISCS)
     assert len(network.discrete_elements) == 20 + 30
     assert [element.id for element in network.elements[0]] == ['strip', 'rod']
 
@@ -173,7 +177,7 @@ def test_networks_that_touch_are_an_error():
     network.add_subnet(0)
     network.add_rod([10, 5, 0], .008, 3, id='rod')
     with pytest.raises(library.ElectrodesTouchError) as info:
-        network.generate_model_fast(.25)
+        network.generate_model_fast(.25, **DISCS)
     assert info.value.ids == ('mesh', 'rod')
 
 
@@ -182,7 +186,7 @@ def _two_networks():
     network.add_mesh([0, 0, -.5], 10, 10, 3, 3, .05, id='mesh')
     network.add_subnet(0)
     network.add_rod([15, 5, -.5], .008, 3, size=.1, id='rod')
-    network.generate_model_fast(.25)
+    network.generate_model_fast(.25, **DISCS)
     network.solve_model()
     return network
 
@@ -198,7 +202,7 @@ def test_resistance_matrix_and_superposition():
     network.set_currents([100, -30])
     direct = library.Network(100, 100)
     direct.elements, direct.Ig = network.elements, [100, -30]
-    direct.generate_model_fast(.25)
+    direct.generate_model_fast(.25, **DISCS)
     direct.solve_model()
     assert network.V == pytest.approx(direct.V)
     # Phasors
@@ -242,7 +246,7 @@ def test_maps_agree_with_the_potential_at_points():
 def _line_model(build, size, current=1):
     network = library.Network(100, current)
     build(network)
-    network.generate_model_fast(size, lines=True)
+    network.generate_model_fast(size, lines=True, min_pieces=None)
     network.solve_model()
     return network
 
@@ -348,7 +352,7 @@ def test_current_density_of_each_electrode():
     for lines in (False, True):
         network = library.Network(100, 100)
         build(network)
-        network.generate_model(.25, lines=lines)
+        network.generate_model(.25, lines=lines, min_pieces=None)
         network.solve_model()
         data = network.current_density()
         assert data['id'] == ['strip', 'round', 'rod', 'plate']
@@ -390,7 +394,7 @@ def test_least_number_of_elements_of_an_electrode():
     def count(**options):
         network = library.Network(100, 1)
         build(network)
-        network.mesh_geometry(.5, **options)
+        network.mesh_geometry(.5, **dict(DISCS, **options))
         names = network.get_mesh()['id']
         return [names.count(name) for name in ('plate', 'rod', 'own size', 'long strip')]
 
@@ -419,7 +423,7 @@ def test_least_number_of_elements_makes_short_electrodes_accurate(build, coarse_
     def resistance(size, **options):
         network = library.Network(100, 1)
         build(network)
-        network.generate_model(size, lines=True, **options)
+        network.generate_model(size, **dict(DISCS, lines=True, **options))
         network.solve_model()
         return network.V[0]
 
@@ -492,3 +496,37 @@ def test_isolated_equipment_has_nobody_inside():
     place, outside = network.isolated_touch_voltage(box, stand_inside=False)
     assert outside < value
     assert np.any(place < 0) or np.any(place > 2)
+
+
+def test_defaults():
+    """Lines of 0.5 m with at least 10 for each electrode, also in mesh_geometry"""
+    def build(n):
+        n.add_mesh([0, 0, -.5], 10, 10, 3, 3, .02)
+        n.add_rod([0, 0, -.5], .008, 3)
+        n.add_plate([5, 5, -1.5], .6, .6)
+
+    networks = [library.Network(100, 1) for _ in range(3)]
+    for network in networks:
+        build(network)
+    networks[0].generate_model()
+    networks[1].generate_model(.5, lines=True, min_pieces=10)
+    networks[2].mesh_geometry()
+    counts = [np.bincount(network.get_mesh()['electrode']).tolist() for network in networks]
+    assert counts[0] == counts[1] == counts[2] == [20]*6 + [10, 100]
+    for network in networks[:2]:
+        network.solve_model()
+    assert networks[0].V == pytest.approx(networks[1].V, rel=1e-12)
+    # Soil without a surface layer is the default of the ENA TS 41-24 limits
+    assert library.touch_limit_ts4124(.4) == 837
+    assert library.step_limit_ts4124(1) == 17571
+
+
+def test_short_and_thick_electrodes_keep_all_elements():
+    """No element is lost as lying on top of its neighbour"""
+    rod, strip = library.Network(100, 1), library.Network(100, 1)
+    rod.add_rod([0, 0, 0], .1, .6)          # 0.2 m: twice the radius
+    strip.add_strip([0, 0, -.5], [.4, 0, -.5], .1)  # 0.05 m: half the width
+    for network, count in ((rod, 3), (strip, 8)):
+        assert network.mesh_geometry() == count
+        assert network.get_mesh()['surface'].sum() == pytest.approx(
+            {3: 2*np.pi*.1*.6, 8: 2*.1*.4}[count])

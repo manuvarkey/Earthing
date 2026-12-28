@@ -5,7 +5,7 @@
 Prints the step-size error tables summarised in validation/README.md,
 "Choosing the solver step size":
 single rods, strips and plates compared with closed-form references. Rods and
-strips are discs (the default) or line sources (lines=True).
+strips are discs (lines=False) or line sources (the default).
 
     python3 validation/discretisation_sweep.py
     python3 validation/discretisation_sweep.py --only rod
@@ -47,7 +47,7 @@ def dwight_wire(rho, length, a, depth):
 def solve(build, delta, lines=False):
     n = e.Network(100, 1000)
     build(n)
-    n.generate_model(delta, lines=lines)
+    n.generate_model(delta, lines=lines, min_pieces=None)
     n.solve_model()
     return n.get_resistance()[0]
 

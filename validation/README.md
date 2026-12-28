@@ -2,7 +2,7 @@
 
 This folder checks the `earthing` package against worked examples, tables and formulas from published earthing standards.
 
-**Current status:** 271 cases, 248 pass, 0 fail, 23 informational. See [report.md](report.md) for every case.
+**Current status:** 275 cases, 252 pass, 0 fail, 23 informational. See [report.md](report.md) for every case.
 
 ## Quick start
 
@@ -231,7 +231,9 @@ The package offers more than one formula for some electrodes. Results differ:
 
 ## Choosing the solver step size
 
-By default `generate_model` models each conductor segment as a circular plate. The error depends on the step size Δ relative to the conductor size, and it does not keep falling as Δ gets smaller: below the best step it grows again.
+With the default settings (0.5 m, `lines=True`, `min_pieces=10`) no choice is needed for most networks. The `NUM-defaults` cases check them.
+
+With `lines=False`, each conductor segment is modelled as a circular plate. The error then depends on the step size Δ relative to the conductor size, and it does not keep falling as Δ gets smaller: below the best step it grows again.
 
 | Electrode | Best step | Error at best step | Error at other steps |
 | --- | --- | --- | --- |
@@ -257,8 +259,8 @@ python3 validation/discretisation_sweep.py
 - `e_mesh_step_grid` always assumed perimeter rods; `rods_on_perimeter=False` now applies IEEE 80 Eqs. (82) and (90).
 - The single-rod solver case failed at Δ = 0.2 m (+9 %); it now runs at 0.1 m (+1.9 %).
 - `Network.step_voltage` sampled the surface at 0.0488 m instead of 1/`mesh_no` (0.05 m), so its "1 m" step was 0.97–0.98 m long and missed the grid corner. It read about 2.5 % low on Example 2 (444.0 V against EPRI 459.1 V). The grid spacing is now exact, the corner lies on a grid point, and differences are scaled to exactly one step length. Example 2 now gives 457.9 V. Fixed in 2.0.3.
-- `Network.generate_model` could raise `ZeroDivisionError` at very small steps (seen at Δ = 0.00625 m). Fixed in 2.1.0.
-- Two terms of the solver matrix were interchanged: the effect of element 1 on element 2, and that of 2 on 1. They differ only if the elements have different sizes: Example 2 step voltage 457.9 V → 457.8 V, Example 3 367.6 V → 367.5 V. Fixed in 2.1.0.
+- `Network.generate_model` could raise `ZeroDivisionError` at very small steps (seen at Δ = 0.00625 m). Fixed in 3.0.0.
+- Two terms of the solver matrix were interchanged: the effect of element 1 on element 2, and that of 2 on 1. They differ only if the elements have different sizes: Example 2 step voltage 457.9 V → 457.8 V, Example 3 367.6 V → 367.5 V. Fixed in 3.0.0.
 
 ## Files
 

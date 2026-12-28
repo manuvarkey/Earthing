@@ -561,13 +561,13 @@ def _ts4124_lookup(table, t, surface, interpolate):
         return float(v0 + (v1 - v0)*(t - times[i-1])/(times[i] - times[i-1]))
     raise ValueError("interpolate must be 'conservative' or 'linear'")
 
-def touch_limit_ts4124(t, surface='shoes_chippings_75',
+def touch_limit_ts4124(t, surface='shoes_soil',
                        interpolate='conservative'):
     """ Permissible touch potential (V), ENA TS 41-24 Table 1
 
         t: fault clearance time (s)
         surface: 'bare_feet', 'shoes_soil' (shoes on soil or outdoor
-            concrete), 'shoes_chippings_75', 'shoes_chippings_150' (or dry
+            concrete, default), 'shoes_chippings_75', 'shoes_chippings_150' (or dry
             concrete), 'hand_to_hand'
         interpolate: between tabulated times, 'conservative' returns the
             value at the next longer tabulated time; 'linear' interpolates
@@ -575,7 +575,7 @@ def touch_limit_ts4124(t, surface='shoes_chippings_75',
     """
     return _ts4124_lookup(_TS4124_TOUCH, t, surface, interpolate)
 
-def step_limit_ts4124(t, surface='shoes_chippings_75',
+def step_limit_ts4124(t, surface='shoes_soil',
                       interpolate='conservative'):
     """ Permissible step potential (V), ENA TS 41-24 Table 2
 
@@ -965,8 +965,12 @@ class NetworkElement:
             return size
         if is_plate:
             # Plates always have an even number of elements along each side
-            min_pieces = 2*ceil(min_pieces/2)
-        return min(size, self.extent/min_pieces)
+            least_size = self.extent/(2*ceil(min_pieces/2))
+        else:
+            # Do not go below twice the radius of the conductor. Elements shorter
+            # than the radius would count as lying on top of each other.
+            least_size = max(self.extent/min_pieces, 2*self.line_radius)
+        return min(size, least_size)
         
     def discretise(self):
         self.elements = []
@@ -1303,7 +1307,7 @@ class Network:
         
     # Solution functions
     
-    def mesh_geometry(self, desc_size=0.2, lines=False, min_pieces=None):
+    def mesh_geometry(self, desc_size=0.5, lines=True, min_pieces=10):
         """ Descretise geometry
         
             desc_size: Size of the discrete elements (m)
@@ -1416,8 +1420,8 @@ class Network:
         subnet_no, element_no = owner
         return self.elements[subnet_no][element_no]
             
-    def generate_model(self, desc_size=0.25, progress=None, lines=False, 
-                       min_pieces=None):
+    def generate_model(self, desc_size=0.5, progress=None, lines=True, 
+                       min_pieces=10):
         """ Formulate system of equations
         
             desc_size: Size of the discrete elements (m)
@@ -1425,19 +1429,22 @@ class Network:
                       done, from 0 to 1. To stop the calculation, raise an
                       exception in it.
             lines: Shape of the elements of strips and rods
+                   True: Lines (default). The result settles to a fixed value
+                         as the elements are made smaller, and larger elements
+                         can be used.
                    False: Circular plates. The result depends on the element
                           size. If the elements are made too small, the result
                           becomes wrong again.
-                   True: Lines. The result settles to a fixed value as the
-                         elements are made smaller, and larger elements can be
-                         used.
             min_pieces: Least number of elements along an electrode, or along
                         the shorter side of a plate or mesh. Short electrodes
                         then get smaller elements than desc_size, and long 
-                        ones do not change. 10 is a good value. It is used for 
+                        ones do not change. It is used for
                         plates, and for strips and rods if lines is True. An 
                         electrode with its own size keeps it.
                         None: desc_size is used for all electrodes.
+                        
+            The defaults changed in 3.0. For the earlier ones use
+            generate_model(0.25, lines=False, min_pieces=None)
         """
         
         if not self.elements[-1]:

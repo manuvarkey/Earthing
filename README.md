@@ -19,7 +19,7 @@ A python library for design of earthing networks in electrical substations.
 * Numerical earth network calculations using boundary discretisation method, validated against the EPRI results of IEEE 80 Annex B Examples 1-4 and the CDEGS results of IEEE 80-2013 Annex H Grids 1 and 2.
 * Several separate earth networks in one model, with the resistance of each and the effect of one on another.
 * Change the currents without solving the model again. Currents can have a phase angle.
-* Choice of circular plate or line elements for strips and rods, with smaller elements for short electrodes if wanted.
+* Line or circular plate elements for strips and rods, with smaller elements for short electrodes.
 * Surface potential, touch voltage and step voltage on a grid of points, for use in other programs.
 * Touch voltage at metal without an earth connection, such as a fence (estimate).
 * 3D plotting of electrode geometry used for design.
@@ -68,9 +68,24 @@ Recent versions changed some default formulae. Pass `method=` to keep the earlie
 
 `Descrete*` classes and `descretise()` are renamed `Discrete*` and `discretise()`; the old names still work with a `DeprecationWarning`.
 
-### Changes in 2.1
+### Changes in 3.0
 
-Existing programs work as before. Some results change because the earlier ones were wrong:
+**Some defaults are new, so results change without a change to your program:**
+
+| Function | Setting | Before | Now |
+| --- | --- | --- | --- |
+| `generate_model` | `lines` | `False` (circular plates) | `True` (lines) |
+| `generate_model` | `desc_size` | 0.25 m | 0.5 m |
+| `generate_model` | `min_pieces` | not available | 10 |
+| `mesh_geometry` | the same three | 0.2 m, circular plates | as `generate_model` |
+| `touch_limit_ts4124`, `step_limit_ts4124` | `surface` | `'shoes_chippings_75'` | `'shoes_soil'` |
+
+- **Calculated voltages are mostly lower.** The earlier defaults gave a touch voltage that was 14 to 17 % too high for the two grids checked. A design that failed by a small margin can now pass.
+- **The ENA TS 41-24 limits are lower**, for example 837 V instead of 944 V at 0.4 s. If the site has 75 mm of chippings, pass `surface='shoes_chippings_75'`.
+- For the earlier element settings use `generate_model(0.25, lines=False, min_pieces=None)`.
+- A program that passes only a size, such as `generate_model(0.1)`, now also uses lines.
+
+Some results also change because the earlier ones were wrong:
 
 - **Crossing strips:** two elements could lie on top of each other where strips cross. The solution then failed or gave a wrong value. The second element is now left out.
 - **Plates at an angle to the x and y axes:** the distance to the plate was calculated wrongly.
@@ -87,7 +102,7 @@ Two cases now give an error instead of a wrong result:
 
 ## Validation
 
-`validation/` checks the package against worked examples and tables of IEEE Std 80-2000 and 80-2013, ENA EREC S34, ENA TS 41-24, IS 3043:2018 and 2026, and IEEE Std 142 (271 cases). Run:
+`validation/` checks the package against worked examples and tables of IEEE Std 80-2000 and 80-2013, ENA EREC S34, ENA TS 41-24, IS 3043:2018 and 2026, and IEEE Std 142 (275 cases). Run:
 
 ```bash
 python3 validation/run_validation.py
