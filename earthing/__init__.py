@@ -39,6 +39,7 @@ __all__ = ["Network",
            "e_step_external", "surface_potential_hemisphere",
            "surface_potential_rod", "surface_potential_grid",
            "contour_distance", "touch_limit_ts4124", "step_limit_ts4124",
+           "touch_limit_is3043",
            "fault_current", "max_current_density", "current_ratio",
            "resistance_parallel", "rectangle", "points_in_polygon"]
 
@@ -586,6 +587,50 @@ def step_limit_ts4124(t, surface='shoes_chippings_75',
         foreseeably be exceeded (25 kV or greater).
     """
     return _ts4124_lookup(_TS4124_STEP, t, surface, interpolate)
+
+## Permissible touch voltage (IS 3043:2026 Table 2, IS/IEC 61936-1)
+
+# The value for 10 s is not in the table. It is calculated in the same way, see
+# touch_limit_is3043()
+_IS3043_TIMES = (0.1, 0.2, 0.5, 1.0, 3.0, 10.0)
+_IS3043_TOUCH = (478, 428, 199, 104, 77, 75)
+
+def touch_limit_is3043(t, interpolate='conservative'):
+    """ Permissible touch voltage U_Tp (V), IS 3043:2026 Table 2
+
+        The table is calculated as per IS/IEC 61936-1 from the body current and
+        body impedance of IS/IEC 60479-1:
+            curve c2 for the body current,
+            body impedance not exceeded by 50 % of the population,
+            body factor 0.75 and heart-current factor 1.0
+        The resistance of shoes and of the ground surface is not included. The
+        limit is a voltage across the body. The voltages calculated by Network
+        are those without a person, which are higher, so comparing them with
+        this limit is on the safe side. The standard gives no limit for the
+        step voltage.
+
+        t: fault duration (s)
+        interpolate: between the times of the table, 'conservative' returns the
+            value at the next longer time; 'log' interpolates linearly in
+            log(t) and log(U_Tp). Times of 10 s or more return 75 V. Times 
+            below 0.1 s return the value for 0.1 s.
+    """
+    times = _IS3043_TIMES
+    values = _IS3043_TOUCH
+    if interpolate not in ('conservative', 'log'):
+        raise ValueError("interpolate must be 'conservative' or 'log'")
+    if t <= 0:
+        raise ValueError('t must be positive')
+    if t < times[0]:
+        warnings.warn('t = {} s is below the shortest tabulated time ({} s);'
+                      ' the {} s value is returned'.format(t, times[0],
+                                                           times[0]))
+        return float(values[0])
+    if interpolate == 'log':
+        return float(np.exp(np.interp(log(t), np.log(times), np.log(values))))
+    # First time of the table which is not shorter than t
+    i = min(int(np.searchsorted(times, t)), len(times) - 1)
+    return float(values[i])
 
 ## Fault current functions
 

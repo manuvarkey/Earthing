@@ -210,6 +210,8 @@ for name, density in zip(result["id"], result["density"]):
     print(name, round(density, 1), "A/m2", "OK" if density <= limit else "too high")
 ```
 
+The permissible touch voltage is given by `e_touch_50` and `e_touch_70` (IEEE 80), `touch_limit_ts4124` (ENA TS 41-24) and `touch_limit_is3043` (IS 3043:2026, IS/IEC 61936-1).
+
 Set `is_round=True` for round conductors. Without it, the surface of a flat strip is used, and the density comes out 21 % too low.
 
 ### Multiple current-injection subnets

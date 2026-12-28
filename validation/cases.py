@@ -53,6 +53,7 @@ S34 = "ENA EREC S34:2018"
 TS4124 = "ENA TS 41-24:2018"
 IEEE142 = "IEEE Std 142-2007"
 IS3043 = "IS 3043:2018"
+IS3043_2026 = "IS 3043:2026"
 
 CLOSED = "closed-form"
 NUMERICAL = "numerical"
@@ -1499,7 +1500,28 @@ def _is3043_cases() -> List[Case]:
             "{}: rho = rho_s = 100 (no surface layer, Cs = 1), t = 0.5 s".format(f.__name__),
             f.__name__, (lambda f=f: f(100, 100, 0.1, 0.5)),
             ieee80_cs_limit(1.0, 100, 0.5, foot, k), "V", rtol=1e-9))
+
+    # IS 3043:2026 Table 2, calculated again from IS/IEC 60479-1. The body
+    # currents are those EN 50522 lists for curve c2. It has none for 3 s.
+    for t, body_current in ((0.1, 750), (0.2, 600), (0.5, 200), (1, 80), (10, 50)):
+        cases.append(Case(
+            "IS3043-T2-{}s".format(t), IS3043_2026, "Table 2; IS/IEC 60479-1 Table 1 and curve c2",
+            "Permissible touch voltage, {} s".format(t), "touch_limit_is3043",
+            (lambda t=t: e.touch_limit_is3043(t)), iec60479_touch_voltage(body_current), "V", rtol=0.03,
+            note=("Reference calculated from a body current of {} mA (curve c2), the body impedance for 50 % "
+                  "of the population and a body factor of 0.75.".format(body_current))))
     return cases
+
+
+def iec60479_touch_voltage(body_current):
+    """Touch voltage (V) for a body current in mA. The body impedance depends on
+    the voltage itself, so the value is found by repeated substitution."""
+    voltage = (25, 50, 75, 100, 125, 150, 175, 200, 225, 400, 500, 700, 1000)
+    impedance = (3250, 2500, 2000, 1725, 1550, 1400, 1325, 1275, 1225, 950, 850, 775, 775)
+    u = 100.0
+    for _ in range(200):
+        u = (u + 0.75 * body_current / 1000 * float(e.np.interp(u, voltage, impedance))) / 2
+    return u
 
 
 def all_cases() -> List[Case]:

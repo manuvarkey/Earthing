@@ -17,6 +17,7 @@ from earthing import (
     e_step_external, surface_potential_hemisphere,
     surface_potential_rod, surface_potential_grid,
     contour_distance, touch_limit_ts4124, step_limit_ts4124,
+    touch_limit_is3043,
     fault_current, max_current_density, current_ratio,
     resistance_parallel, rectangle,
 )
@@ -211,6 +212,25 @@ Permissible touch potential from ENA TS 41-24 Table 1, V.
 ### `step_limit_ts4124(t, surface='shoes_chippings_75', interpolate='conservative')`
 
 Permissible step potential from ENA TS 41-24 Table 2, V. Arguments as `touch_limit_ts4124`, except that `'hand_to_hand'` is not available. Returns `math.inf` where the table states the limit cannot foreseeably be exceeded (25 kV or more).
+
+## Permissible touch voltage (IS 3043)
+
+### `touch_limit_is3043(t, interpolate='conservative')`
+
+Permissible touch voltage U_Tp from IS 3043:2026 Table 2, V. The table is calculated as per IS/IEC 61936-1 from the body current (curve c2) and body impedance of IS/IEC 60479-1.
+
+- `t` (`float`): fault duration, s.
+- `interpolate` (`str`): between tabulated times, `'conservative'` returns the value at the next longer tabulated time; `'log'` interpolates linearly in log(t) and log(U_Tp).
+
+| Duration (s) | 0.1 | 0.2 | 0.5 | 1 | 3 | ≥ 10 |
+| --- | --- | --- | --- | --- | --- | --- |
+| U_Tp (V) | 478 | 428 | 199 | 104 | 77 | 75 |
+
+The value for 10 s and more is not in the table. It is calculated with the same inputs. Times below 0.1 s return the 0.1 s value with a `UserWarning`.
+
+The limit does not include the resistance of shoes or of the ground surface. It is a voltage across the body, while `Network` gives the voltage without a person, which is higher. The comparison is therefore on the safe side. The standard gives no limit for the step voltage.
+
+## Fault current
 
 ### `fault_current(Un, c, Z)`
 

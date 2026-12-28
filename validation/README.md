@@ -2,7 +2,7 @@
 
 This folder checks the `earthing` package against worked examples, tables and formulas from published earthing standards.
 
-**Current status:** 266 cases, 243 pass, 0 fail, 23 informational. See [report.md](report.md) for every case.
+**Current status:** 271 cases, 248 pass, 0 fail, 23 informational. See [report.md](report.md) for every case.
 
 ## Quick start
 
@@ -38,6 +38,7 @@ Other options for `run_validation.py`:
 | ENA S34 | ENA EREC S34 Issue 2 (2018), *Assessing the rise of earth potential at electrical installations* |
 | ENA TS 41-24 | ENA TS 41-24 Issue 2 (2018), *Main earthing systems in substations* |
 | IS 3043 | IS 3043:2018, *Code of Practice for Earthing* |
+| IS 3043:2026 | IS 3043:2026, Table 2 only. The values are taken from the gElectrical database, not from the standard itself |
 
 Reference values were copied from these documents. Each case in `cases.py` records its clause, equation and page. The PDFs are not needed to run the checks.
 
@@ -55,6 +56,7 @@ Reference values were copied from these documents. Each case in `cases.py` recor
 | Area | Functions | Checked against |
 | --- | --- | --- |
 | Touch and step limits | `e_step_50`, `e_touch_50`, `e_step_70`, `e_touch_70` | IEEE 80 Annex B.1 and Clause 17; IS 3043 clause 10.3 |
+| | `touch_limit_is3043` | Calculated again from the body current (curve c2) and body impedance of IS/IEC 60479-1, for 0.1, 0.2, 0.5, 1 and 10 s. The value for 3 s is not checked |
 | | `touch_limit_ts4124`, `step_limit_ts4124` | ENA TS 41-24 Tables 1 and 2, including the values quoted in ENA S34 |
 | Mesh and step voltage | `e_mesh_step_grid`, `e_mesh_step` | IEEE 80 Annex B Examples 1–4, including the L-shaped Example 4; interior-rod equations (82) and (90) |
 | Grid resistance | `resistance_grid` | IEEE 80 Eq. (52), Annex B Examples 1–4 |

@@ -426,3 +426,18 @@ def test_least_number_of_elements_makes_short_electrodes_accurate(build, coarse_
     exact = resistance(.02)
     assert resistance(.5)/exact - 1 > coarse_error
     assert resistance(.5, min_pieces=10) == pytest.approx(exact, rel=error)
+
+
+def test_permissible_touch_voltage_of_is3043():
+    limit = library.touch_limit_is3043
+    assert [limit(t) for t in (.1, .2, .5, 1, 3, 10, 100)] == [478, 428, 199, 104, 77, 75, 75]
+    # Between two times: the next longer one, or a straight line on log scales
+    assert limit(.3) == 199 and limit(.51) == 104 and limit(5) == 75
+    assert limit(np.sqrt(.2*.5), 'log') == pytest.approx(np.sqrt(428*199))
+    for t in (.1, .3, 1, 2, 20):
+        assert limit(t) <= limit(t, 'log') + 1e-9
+    with pytest.warns(UserWarning):
+        assert limit(.05) == 478
+    for arguments in ((0,), (-1,), (1, 'linear')):
+        with pytest.raises(ValueError):
+            limit(*arguments)
