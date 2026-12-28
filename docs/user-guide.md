@@ -148,7 +148,9 @@ With `lines=True` they are divided into lines instead. Each line gives off its c
 - Do not make the elements shorter than the radius of the conductor.
 - Plate electrodes are divided into circular plates in both cases.
 
-Touch voltages with line elements are 6 to 10 % below the published values for the IEEE 80 examples. Read [Line elements](../validation/README.md#line-elements-linestrue) before using them in a design.
+Results with line elements agree with the commercial program CDEGS within about 2 % for the two IEEE 80-2013 Annex H grids checked. For touch voltage, circular plates gave 6 to 7 % more for the same grids. See [Line elements](../validation/README.md#line-elements-linestrue).
+
+Enter a round conductor of diameter d as a strip of width 2 × d.
 
 ```python
 network.generate_model(desc_size=0.5, lines=True)

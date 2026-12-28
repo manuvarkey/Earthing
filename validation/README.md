@@ -2,7 +2,7 @@
 
 This folder checks the `earthing` package against worked examples, tables and formulas from published earthing standards.
 
-**Current status:** 252 cases, 235 pass, 0 fail, 17 informational. See [report.md](report.md) for every case.
+**Current status:** 260 cases, 243 pass, 0 fail, 17 informational. See [report.md](report.md) for every case.
 
 ## Quick start
 
@@ -123,22 +123,46 @@ The IEEE 80 Annex B examples compared with the EPRI results, with a step of 0.5 
 | 3 | −1.0 % | **−10.4 %** (informational) | +5.1 % |
 | 4 | −1.0 % | −8.6 % | +2.0 % |
 
-**The touch voltages are 6 to 10 % below the EPRI values.** This is not on the safe side. Allow for it in a design.
+The touch voltages are 6 to 10 % below the EPRI values. The checks below show that this is most likely due to the input used by EPRI, and not to the line elements.
 
-Touch voltage is the small difference between two large voltages, so a small error in either one has a large effect. An error of 1 % in the resistance changes the touch voltage by about 5 %. The results for Example 3 (EPRI: 519.4 V) with different steps are:
+**1. Line elements agree with commercial programs.** IEEE 80-2013 Annex H gives results of several programs for two grids in uniform soil (70 m × 70 m, 14 m mesh, 2/0 copper, 140 Ω·m):
 
-| Step | Lines | Discs |
+| | CDEGS | WinIGS | XGSLab | ETAP | Lines, 0.5 m | Circular plates, 0.2 m |
+| --- | --- | --- | --- | --- | --- | --- |
+| Grid 1, no rods: resistance (Ω) | 1.000 | 1.000 | 1.000 | 1.010 | 1.000 | 1.016 |
+| Touch, mesh centre (V) | 194.9 | 196.3 | 198.9 | 200.9 | 195.6 | 207.9 |
+| Touch, worst in mesh (V) | 202.7 | 203.4 | 207.2 | 209.0 | 203.3 | 216.3 |
+| Step, corner (V) | 89.3 | 88.7 | 88.8 | 87.2 | 91.1 | 89.6 |
+| Grid 2, 20 rods: resistance (Ω) | 0.917 | 0.919 | 0.920 | 0.920 | 0.917 | 0.927 |
+| Touch, mesh centre (V) | 145.4 | 146.9 | 145.8 | 150.2 | 145.6 | 153.6 |
+| Touch, worst in mesh (V) | 149.6 | 151.3 | 150.2 | 154.0 | 149.9 | 158.1 |
+| Step, corner (V) | 70.7 | 71.5 | 72.4 | 79.3 | 70.7 | 69.4 |
+
+The values of the programs were read from a [copy of the tables](https://www.easypower.com/resources/article/xgslab-ieee-std-80-benchmarks). The conductor is taken as 10.5 mm and the rods as 16 mm in diameter. The rod diameter is an assumption.
+
+**2. Only the grid voltage differs from EPRI.** The surface potential at the mesh centre agrees within 0.5 % in all four Annex B examples. The grid voltage is about 1 % lower. Touch voltage is the small difference between the two, so this 1 % becomes 6 to 10 %. The grid voltage depends on the conductor diameter, but the surface potential hardly does.
+
+**3. A smaller conductor gives the EPRI results.** Annex B states a conductor diameter of 10 mm, and does not state the rod diameter. With a 5 mm conductor and 10 mm rods, all four examples agree with EPRI (step 1 m):
+
+| Example | Resistance | Touch, mesh centre | Step, corner bisector |
+| --- | --- | --- | --- |
+| 1 | +0.3 % | +1.8 % | no EPRI value |
+| 2 | 0.0 % | +0.6 % | +0.8 % |
+| 3 | +0.1 % | −0.5 % | +5.9 % |
+| 4 | +0.2 % | +0.2 % | +0.3 % |
+
+One possible reason is that the radius of the conductor (5 mm) was entered as its diameter in the EPRI input. This cannot be confirmed without the EPRI input data.
+
+**Circular plates agree with EPRI by coincidence.** They give a grid voltage that is too high at a step of 0.2 m, and it is still falling at that step. This cancels the difference above. For the Annex H grids they are 6 to 7 % above CDEGS, which is on the safe side. Touch voltage of Example 3 (EPRI: 519.4 V):
+
+| Step | Lines | Circular plates |
 | --- | --- | --- |
 | 1 m | 465.2 V | 816.6 V |
 | 0.5 m | 465.4 V | 648.5 V |
 | 0.3 m | | 565.9 V |
 | 0.2 m | | 518.7 V |
 
-- **Lines:** the result no longer changes with the step. A different method, which uses the average potential along each element instead of the potential at its centre, gives 466 V.
-- **Circular plates (discs):** the result is still falling at 0.2 m. It agrees with EPRI at this step, but would not at other steps. The good agreement does not show that plates are more accurate.
-- **Unknown inputs:** IEEE 80 does not state the rod diameter used by EPRI. With 8 mm rods instead of 16 mm, lines give 493 V.
-- **Example 3** is outside the tolerance of ±10 %. The tolerance was not changed. The case is listed as informational, for the reasons above.
-- A separate check (`NUM-lines-settled`) confirms that the results with lines do not change with the step.
+Example 3 is outside the tolerance of ±10 %. The tolerance was not changed, and the case is listed as informational for the reasons above. `NUM-lines-settled` checks that the results with lines do not change with the step.
 
 ### Not checked
 

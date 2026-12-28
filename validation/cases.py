@@ -48,6 +48,7 @@ if _REPO_ROOT not in sys.path:
 import earthing as e  # noqa: E402
 
 IEEE80 = "IEEE Std 80-2000"
+IEEE80_2013 = "IEEE Std 80-2013"
 S34 = "ENA EREC S34:2018"
 TS4124 = "ENA TS 41-24:2018"
 IEEE142 = "IEEE Std 142-2007"
@@ -986,6 +987,35 @@ def _ieee_l_grid_network(delta=DELTA, lines=False):
     return n
 
 
+# IEEE 80-2013 Annex H, Grids 1 and 2: 70 m x 70 m, 14 m mesh, 2/0 copper at
+# 0.5 m depth in soil of 140 ohm-m. Grid 2 has 20 rods of 7.5 m on the perimeter.
+# The annex gives results of commercial programs. The values were read from the
+# copy at easypower.com/resources/article/xgslab-ieee-std-80-benchmarks.
+ANNEX_H_D = 0.0105  # Diameter of 2/0 stranded copper (m)
+ANNEX_H_CURRENT = 744.8
+
+
+@functools.lru_cache(maxsize=None)
+def _annex_h_network(with_rods):
+    n = e.Network(140, ANNEX_H_CURRENT)
+    # A strip of width 2d acts like a round conductor of diameter d
+    n.add_mesh([0, 0, -0.5], 70, 70, 6, 6, 2 * ANNEX_H_D)
+    if with_rods:
+        for i in range(6):
+            for j in range(6):
+                if i in (0, 5) or j in (0, 5):
+                    n.add_rod([14 * i, 14 * j, -0.5], IEEE_ROD_RADIUS, 7.5)
+    n.generate_model(DELTA_LINES, lines=True)
+    n.solve_model()
+    return n
+
+
+def _annex_h_worst_touch(with_rods):
+    """Highest touch voltage in the corner mesh, on a grid of 0.2 m"""
+    points = [0.2 * i for i in range(1, 70)]
+    return float(_annex_h_network(with_rods).touch_voltage_map(points, points).max())
+
+
 def _ieee_l_mesh_voltage():
     n = _ieee_l_grid_network()
     meshes = ((0, 0), (63, 0), (63, 28), (28, 98), (0, 98))
@@ -1297,8 +1327,9 @@ def _numerical_cases() -> List[Case]:
             note=(line_note.format(DELTA_LINES) + " The touch voltage is a small difference of two large "
                   "voltages: 1 % of the resistance is about 5 % of it."
                   + (" 10.4 % below EPRI, outside the +/-10 % of the other examples, so informational. "
-                     "The result has settled (NUM-lines-settled-Em); the rod diameter is not stated "
-                     "by IEEE 80, and 8 mm in place of 16 mm gives 493 V." if name == "B3" else ""))))
+                     "The same model agrees with CDEGS within 0.4 % for IEEE 80-2013 Annex H "
+                     "(NUM-lines-AnnexH), so the difference is likely due to the EPRI input. "
+                     "See validation/README.md, Line elements." if name == "B3" else ""))))
         if corners is not None:
             cases.append(Case(
                 "NUM-lines-IEEE80-{}-Es-bisector".format(name), IEEE80, "16.5.2 and Annex B (EPRI comparison)",
@@ -1306,6 +1337,29 @@ def _numerical_cases() -> List[Case]:
                 "Network.get_point_potential",
                 (lambda net=net, corners=corners: _bisector_step(net(), corners)), es_ref, "V",
                 rtol=RTOL_NUM_VOLTAGE, kind=NUMERICAL, note=line_note.format(DELTA_LINES)))
+
+    # IEEE 80-2013 Annex H against CDEGS. The results of ETAP,
+    # WinIGS and XGSLab are listed in validation/README.md.
+    for grid, with_rods, r_ref, t1_ref, t3_ref, s1_ref in (
+        (1, False, 1.000, 194.9, 202.7, 89.3),
+        (2, True, 0.917, 145.4, 149.6, 70.7),
+    ):
+        note = ("Reference: CDEGS result in IEEE 80-2013 Annex H. 2/0 copper taken as 10.5 mm, step 0.5 m."
+                + (" Rod diameter of 16 mm assumed." if with_rods else ""))
+        for name, what, func, ref, unit, tol in (
+            ("Rg", "resistance", lambda r=with_rods: _annex_h_network(r).resistance_matrix()[0, 0],
+             r_ref, "ohm", 0.02),
+            ("T1", "touch voltage at centre of corner mesh",
+             lambda r=with_rods: _centre_touch(_annex_h_network(r), ((0, 0),), size=14), t1_ref, "V", 0.02),
+            ("T3", "highest touch voltage in corner mesh",
+             lambda r=with_rods: _annex_h_worst_touch(r), t3_ref, "V", 0.02),
+            ("S1", "step voltage at corner",
+             lambda r=with_rods: _bisector_step(_annex_h_network(r), first_corner), s1_ref, "V", 0.05),
+        ):
+            cases.append(Case(
+                "NUM-lines-AnnexH-{}-{}".format(grid, name), IEEE80_2013, "Annex H, Grid {}".format(grid),
+                "Network, line sources: {}, Annex H Grid {}".format(what, grid),
+                "Network.generate_model", func, ref, unit, rtol=tol, kind=NUMERICAL, note=note))
 
     # The result must not depend on the element size: Example 3 at 1 m and 0.5 m
     settled = [("lines", True, 0.01), ("discs", False, None)]
