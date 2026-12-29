@@ -371,8 +371,9 @@ Plotting methods display Matplotlib figures; they are not intended to return num
 
 The following classes exist in `earthing.__init__` but are not included in the module's `__all__`. They are implementation details rather than the documented public interface:
 
-- `DiscreteElement`, `DiscreteElementPlate`, `DiscreteElementLine`, `DiscreteElementCylindrical`: the elements into which electrodes are divided. Each one calculates the potential it causes at other points, in `pot_coeff()`. `DiscreteElementCylindrical` is not used by `Network`. The old spellings `Descrete*` are kept as deprecated aliases.
-- `NetworkElement`, `NetworkElementPlate`, `NetworkElementStrip`, `NetworkElementPipe`: electrode primitives and their discretisation helpers.
+- `DiscreteElement`, `DiscreteElementPlate`, `DiscreteElementLine`, `DiscreteElementCylindrical`: the elements into which electrodes are divided. Each one calculates the potential it causes at other points, in `pot_coeff()`, and `potential()` adds the effect of the ground surface and the soil layers. `DiscreteElementCylindrical` is not used by `Network`. The old spellings `Descrete*` are kept as deprecated aliases.
+- `NetworkElement`, `NetworkElementPlate`, `NetworkElementConductor`, `NetworkElementStrip`, `NetworkElementPipe`: electrode primitives and their discretisation helpers. `NetworkElementConductor` is the common base of strips and rods.
+- `Soil`: the resistivities and the depth of the layers. It gives the images of an element, in `images()`.
 
 Their methods may change without notice. Prefer the exported functions and `Network` class.
 

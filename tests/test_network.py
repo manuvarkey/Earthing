@@ -664,7 +664,7 @@ def test_two_layers_errors():
     with pytest.raises(ValueError):
         layered_network(100, 500, 2) + layered_network(100, 500, 3)
     joined = layered_network(100, 500, 2) + layered_network(100, 500, 2)
-    assert (joined.rho_lower, joined.layer_depth) == (500, 2)
+    assert (joined.soil.rho_lower, joined.soil.layer_depth) == (500, 2)
     network = library.Network(100, 1, 500, 1.5)
     network.add_plate([0, 0, -1.5], 1, 1)
     with pytest.raises(ValueError):
@@ -681,7 +681,7 @@ def test_soil_images_of_a_point_source(soil, position):
     rho, rho_lower, depth = soil
     z_source = -position*depth
     r = np.array([.05, .7, 3, 20, 100])  # Horizontal distance from the source
-    images = {point_lower: library._soil_images(rho, rho_lower, depth, position > 1, point_lower)
+    images = {point_lower: library.Soil(*soil).images(position > 1, point_lower)
               for point_lower in (False, True)}
 
     def potential_and_slope(z, point_lower):

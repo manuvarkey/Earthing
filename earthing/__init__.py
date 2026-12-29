@@ -21,7 +21,6 @@
 #
 
 from math import sin, cos, tan, atan, asin, log, sqrt, pi, inf, ceil
-import functools
 import warnings
 
 import numpy as np
@@ -741,6 +740,139 @@ def points_in_polygon(points, polygon, tol=1e-9):
     return inside | edge
 
 
+## SOIL
+
+
+# The series of images is stopped when the rest is about this small. The effect
+# on resistances and potentials was below 0.1 % in the networks checked.
+IMAGE_TOLERANCE = 1e-4
+
+
+class Soil:
+    """ Uniform soil, or soil with two layers """
+    
+    def __init__(self, rho, rho_lower=None, layer_depth=None):
+        """ rho: Resistivity. With two layers this is the upper one (ohm-m)
+            rho_lower: Resistivity of the lower layer (ohm-m). 
+                       None: uniform soil
+            layer_depth: Depth of the upper layer (m)
+        """
+        if (rho_lower is None) != (layer_depth is None):
+            raise ValueError('rho_lower and layer_depth are both required')
+        if rho_lower is not None and min(rho, rho_lower, layer_depth) <= 0:
+            raise ValueError('Resistivities and layer_depth must be positive')
+        self.rho = rho
+        self.rho_lower = rho_lower
+        self.layer_depth = layer_depth
+        
+    def is_same(self, soil):
+        """ Check if another soil has the same layers """
+        return (self.rho, self.rho_lower, self.layer_depth) \
+               == (soil.rho, soil.rho_lower, soil.layer_depth)
+        
+    def is_lower(self, z):
+        """ Check if points are in the lower layer
+        
+            z: z coordinate of one point, or an array for many points
+            Returns: True or False for each point. Uniform soil: always False
+        """
+        if self.layer_depth is None:
+            return np.zeros(np.shape(z), dtype=bool)
+        return np.asarray(z) < -self.layer_depth
+        
+    def images(self, source_lower, point_lower):
+        """ Find the images of an element
+    
+            The formula for the potential of an element is for soil without any
+            limits. Real soil ends at the surface, and changes where the layers meet
+            (the boundary). Copies of the element, called images, are added to
+            include the effect of both. They are chosen so that
+        
+                1. no current passes the ground surface,
+                2. the potential is the same on both sides of the boundary,
+                3. the current passing the boundary is the same on both sides.
+            
+            For a current which arrives at the boundary from above, the part
+        
+                K = (rho_lower - rho)/(rho_lower + rho)
+            
+            is turned back. K is negative if the lower layer conducts better. For a
+            current from below the part is -K. At the surface all is turned back.
+        
+            Current in the upper layer thus goes up and down between the surface and
+            the boundary. Each round trip gives images which are 2*depth further
+            away and weaker by the factor K. For an element E in the upper layer, 
+            and a point in the same layer:
+        
+                     E' K    mirror image, moved up by 2*depth
+                     E K     image, moved up by 2*depth
+                     E'      mirror image in the surface
+                ------------ surface
+                     E       element
+                ------------ boundary
+                     E' K    mirror image, moved down by 2*depth. This is also the 
+                             mirror image of E in the boundary.
+                     E K     image, moved down by 2*depth
+                 
+            and so on in both directions with K**2, K**3 ...
+        
+            The images depend on the layer of the point also. They stand for what
+            happens outside that layer, so none of them may lie inside it.
+        
+            source_lower: True: The element is in the lower layer
+            point_lower: True: The potential is required in the lower layer
+            Returns: List with (weight, mirror, shift) for each image
+                weight: Factor for the potential of the element in uniform soil 
+                        with the resistivity of the upper layer
+                mirror: False: Copy of the element
+                        True: Copy of its mirror image in the ground surface
+                shift: Distance by which this copy is moved up (m). Negative: down
+        """
+        if self.layer_depth is None:
+            # Uniform soil: the element and its mirror image in the surface
+            return [(1, False, 0), (1, True, 0)]
+        
+        depth = self.layer_depth
+        K = (self.rho_lower - self.rho)/(self.rho_lower + self.rho)
+    
+        # Number of round trips. Stop when all further ones together are small.
+        n_trips = 1
+        while abs(K)**n_trips/(n_trips*(1 - abs(K))) > IMAGE_TOLERANCE:
+            n_trips += 1
+        
+        images = []
+        if not source_lower and not point_lower:
+            # Case 1: Both in the upper layer, see the sketch above
+            # n = 0 is the element and its mirror image, as in uniform soil.
+            # Positive n are the images above, and negative n the ones below.
+            for n in range(-n_trips, n_trips+1):
+                images.append((K**abs(n), False, 2*n*depth))
+                images.append((K**abs(n), True, 2*n*depth))
+        elif source_lower != point_lower:
+            # Case 2: In different layers
+            # The current has to pass the boundary once. Conditions 2 and 3 give the
+            # factor 1 + K for this, and it is the same in both directions.
+            # For a point in the lower layer all images are above. For a point in 
+            # the upper layer the copies are below and the mirror images above.
+            side = -1 if source_lower else 1
+            for n in range(0, n_trips+1):
+                images.append(((1 + K)*K**n, False, side*2*n*depth))
+                images.append(((1 + K)*K**n, True, 2*n*depth))
+        else:
+            # Case 3: Both in the lower layer
+            # The weights are for soil of the upper layer, so correct for rho_lower
+            ratio = self.rho_lower/self.rho
+            # The element, and its mirror image in the boundary for the part -K
+            # which is turned back there
+            images.append((ratio, False, 0))
+            images.append((-ratio*K, True, -2*depth))
+            # The rest goes into the upper layer, up to the surface and back again.
+            # It passes the boundary twice, with the factors 1 + K and 1 - K.
+            for n in range(0, n_trips+1):
+                images.append((ratio*(1 + K)*(1 - K)*K**n, True, 2*n*depth))
+        return images
+
+
 ## CALCULATION ELEMENT CLASSES
 
 
@@ -755,6 +887,8 @@ class DiscreteElement:
         self.loc = np.array(loc)
         self.rho = rho
         self.backfill_resistance = 0  # Between metal and soil (ohm)
+        self.size = 0  # Largest dimension of the element (m)
+        self.exact_depth = 0  # See surface_potential()
         
     def pot_coeff_self(self):
         """ Function to compute self potencial coefficient
@@ -772,6 +906,114 @@ class DiscreteElement:
                           surface, through which no current can flow.
         """
         pass
+        
+    def potential(self, loc, soil):
+        """ Potential at a location when the element gives off 1 A
+            Includes the ground surface and the soil layers. 
+        
+            loc: Coordinates of one point, or an array of many points with the
+                 coordinates in the last axis
+            soil: Soil in which the element is placed
+        """
+        loc = np.array(loc, dtype=float)
+        coeff = np.zeros(loc.shape[:-1])
+        
+        # The images depend on two things: the layer of the element, and the 
+        # layer of the point. The element is in one layer, but the points can be
+        # in both. So go through the layers one by one, and calculate all points
+        # of that layer together.
+        source_lower = soil.is_lower(self.loc[2])
+        points_lower = soil.is_lower(loc[..., 2])
+        for layer_is_lower in (False, True):  # First upper, then lower layer
+            # Step 1: Select the points which are in this layer
+            selected = points_lower == layer_is_lower
+            if not np.any(selected):
+                continue  # No points in this layer
+            points = loc[selected]
+            
+            # Step 2: Get the images which are valid for this layer
+            images = soil.images(source_lower, layer_is_lower)
+            weight, z_image, mirror, shift = self._place_images(images)
+            
+            # Step 3: Find the images which are far away from all the points.
+            # The vertical distance to the nearest point is used. The element
+            # itself and its mirror image (no shift) are never taken as far.
+            z = points[:, 2]
+            distance = np.maximum(np.min(z) - z_image, z_image - np.max(z))
+            is_far = (shift != 0) & (distance > 5*self.size)
+            
+            # Step 4: Add up the potentials of all images, and store the result
+            # in the places of the selected points
+            coeff[selected] = self._add_images(points, weight, z_image, mirror, 
+                                               shift, is_far)
+        return coeff[()]  # A number if loc is one point
+        
+    def surface_potential(self, loc, soil):
+        """ Potential at the ground surface when the element gives off 1 A
+            Faster than potential(), as more images are taken as points, and
+            only half of the images are calculated.
+        
+            loc: Array with the coordinates of the points (n x 3). z must be 0.
+            soil: Soil in which the element is placed
+        """
+        # The ground surface belongs to the upper layer
+        source_lower = soil.is_lower(self.loc[2])
+        images = soil.images(source_lower, point_lower=False)
+        weight, z_image, mirror, shift = self._place_images(images)
+        
+        # Each image has a mirror image at the same distance from the surface.
+        # Both give the same potential, so use one of them and double it.
+        used = ~mirror
+        weight, z_image = 2*weight[used], z_image[used]
+        mirror, shift = mirror[used], shift[used]
+        
+        # A line longer than its depth is too close to the surface to be taken
+        # as a point
+        is_far = np.abs(z_image) >= self.exact_depth
+        return self._add_images(loc, weight, z_image, mirror, shift, is_far)
+        
+    def _place_images(self, images):
+        """ Find the height of each image
+        
+            images: List from Soil.images()
+            Returns: Arrays with one value for each image
+                (weight, z coordinate of the centre, mirror, shift)
+        """
+        weight, mirror, shift = np.array(images, dtype=float).T
+        mirror = mirror == 1
+        z_image = np.where(mirror, -self.loc[2], self.loc[2]) + shift
+        return weight, z_image, mirror, shift
+        
+    def _add_images(self, points, weight, z_image, mirror, shift, is_far):
+        """ Add up the potentials of the images at each point
+        
+            points: Coordinates of the points (n x 3)
+            weight, z_image, mirror, shift: See _place_images()
+            is_far: True for each image which can be taken as a point
+            Returns: Array with the potential at each point
+        """
+        total = np.zeros(len(points))
+        
+        # Images close to the points: use the shape of the element. Instead of
+        # moving the image up, the points are moved down by the same distance.
+        for i in np.flatnonzero(~is_far):
+            moved = points - np.array([0, 0, shift[i]])
+            total += weight[i]*self.pot_coeff(moved, mirror[i])
+            
+        # Images far from the points: the shape does not matter, so use the
+        # potential of a point source, rho/(4*pi*D). D is a table with one row 
+        # for each image and one column for each point. Taking 50 images at a
+        # time keeps the table small.
+        far = np.flatnonzero(is_far)
+        if len(far) > 0:
+            # Square of the horizontal distance, which is the same for all images
+            r2 = np.sum((points[:, :2] - self.loc[:2])**2, axis=1)
+        for start in range(0, len(far), 50):
+            group = far[start:start+50]
+            height = points[:, 2] - z_image[group][:, np.newaxis]
+            D = np.sqrt(r2 + height**2)
+            total += self.rho/(4*pi)*(weight[group] @ (1/D))
+        return total
 
     
 class DiscreteElementCylindrical(DiscreteElement):
@@ -785,6 +1027,7 @@ class DiscreteElementCylindrical(DiscreteElement):
         DiscreteElement.__init__(self, loc, rho)
         self.radius = radius
         self.length = length
+        self.size = length
         self.crit_d = self.length  # Distance upto which radial current 
                                    # distribution holds
 
@@ -825,6 +1068,7 @@ class DiscreteElementPlate(DiscreteElement):
         self.area = area
         self.normal = np.array(normal)
         self.radius = sqrt(area/pi)
+        self.size = 2*self.radius
         
     def pot_coeff_self(self):
         a = self.radius
@@ -884,6 +1128,8 @@ class DiscreteElementLine(DiscreteElement):
         self.delta_vec = np.array(delta_vec)
         self.length = norm(delta_vec)
         self.radius = radius
+        self.size = self.length
+        self.exact_depth = self.length
         
     def pot_coeff_self(self):
         # The potential at the centre of the element, on the conductor surface
@@ -933,115 +1179,7 @@ DescreteElementCylindrical = DiscreteElementCylindrical
 DescreteElementPlate = DiscreteElementPlate
 
 
-## IMAGES OF THE ELEMENTS
-
-
-# The series of images is stopped when the rest is about this small. The effect
-# on resistances and potentials was below 0.1 % in the networks checked.
-IMAGE_TOLERANCE = 1e-4
-
-
-@functools.lru_cache(maxsize=16)
-def _soil_images(rho_upper, rho_lower, depth, source_lower, point_lower):
-    """ Find the images of an element in soil with two layers
-    
-        The formula for the potential of an element is for soil without any
-        limits. Real soil ends at the surface, and changes where the layers meet
-        (the boundary). Copies of the element, called images, are added to
-        include the effect of both. They are chosen so that
-        
-            1. no current passes the ground surface,
-            2. the potential is the same on both sides of the boundary,
-            3. the current passing the boundary is the same on both sides.
-            
-        For a current which arrives at the boundary from above, the part
-        
-            K = (rho_lower - rho_upper)/(rho_lower + rho_upper)
-            
-        is turned back. K is negative if the lower layer conducts better. For a
-        current from below the part is -K. At the surface all is turned back.
-        
-        Current in the upper layer thus goes up and down between the surface and
-        the boundary. Each round trip gives images which are 2*depth further
-        away and weaker by the factor K. For an element E in the upper layer, 
-        and a point in the same layer:
-        
-                 E' K    mirror image, moved up by 2*depth
-                 E K     image, moved up by 2*depth
-                 E'      mirror image in the surface
-            ------------ surface
-                 E       element
-            ------------ boundary
-                 E' K    mirror image, moved down by 2*depth. This is also the 
-                         mirror image of E in the boundary.
-                 E K     image, moved down by 2*depth
-                 
-        and so on in both directions with K**2, K**3 ...
-        
-        The images depend on the layer of the point also. They stand for what
-        happens outside that layer, so none of them may lie inside it.
-        
-        rho_upper, rho_lower: Resistivity of both layers (ohm-m)
-        depth: Depth of the upper layer (m)
-        source_lower: True: The element is in the lower layer
-        point_lower: True: The potential is required in the lower layer
-        Returns: List with (weight, mirror, shift) for each image
-            weight: Factor for the potential of the element in uniform soil of 
-                    rho_upper
-            mirror: False: Copy of the element
-                    True: Copy of its mirror image in the ground surface
-            shift: Distance by which this copy is moved up (m). Negative: down
-    """
-    K = (rho_lower - rho_upper)/(rho_lower + rho_upper)
-    
-    # Number of round trips. Stop when all further ones together are small.
-    n_trips = 1
-    while abs(K)**n_trips/(n_trips*(1 - abs(K))) > IMAGE_TOLERANCE:
-        n_trips += 1
-        
-    images = []
-    if not source_lower and not point_lower:
-        # Case 1: Both in the upper layer, see the sketch above
-        # n = 0 is the element and its mirror image, as in uniform soil.
-        # Positive n are the images above, and negative n the ones below.
-        for n in range(-n_trips, n_trips+1):
-            images.append((K**abs(n), False, 2*n*depth))
-            images.append((K**abs(n), True, 2*n*depth))
-    elif source_lower != point_lower:
-        # Case 2: In different layers
-        # The current has to pass the boundary once. Conditions 2 and 3 give the
-        # factor 1 + K for this, and it is the same in both directions.
-        # For a point in the lower layer all images are above. For a point in 
-        # the upper layer the copies are below and the mirror images above.
-        side = -1 if source_lower else 1
-        for n in range(0, n_trips+1):
-            images.append(((1 + K)*K**n, False, side*2*n*depth))
-            images.append(((1 + K)*K**n, True, 2*n*depth))
-    else:
-        # Case 3: Both in the lower layer
-        # The weights are for soil of rho_upper, so correct for rho_lower
-        ratio = rho_lower/rho_upper
-        # The element, and its mirror image in the boundary for the part -K
-        # which is turned back there
-        images.append((ratio, False, 0))
-        images.append((-ratio*K, True, -2*depth))
-        # The rest goes into the upper layer, up to the surface and back again.
-        # It passes the boundary twice, with the factors 1 + K and 1 - K.
-        for n in range(0, n_trips+1):
-            images.append((ratio*(1 + K)*(1 - K)*K**n, True, 2*n*depth))
-    return images
-
-
 ## NETWORK ELEMENT CLASSES
-
-
-def _no_of_divisions(length, size):
-    """ Number of parts of about the given size in a length
-        At least one, so that an electrode shorter than the size is not lost.
-        Rounding avoids losing a part when, for example, 0.6/0.2 is calculated
-        as 2.9999999999999996.
-    """
-    return max(1, int(round(length/size, 9)))
 
 
 class NetworkElement:
@@ -1059,47 +1197,6 @@ class NetworkElement:
         self.backfill_rho = None  # Resistivity of the backfill, if any
         self.backfill_radius = None
         self.is_round = False  # True: strip which stands for a round conductor
-        
-    def set_backfill(self, rho, radius):
-        """ Surround the strip or rod with a round backfill
-        
-            rho: Resistivity of the backfill material (ohm-m). None: no backfill
-            radius: Radius of the backfill (m)
-        """
-        if rho is None and radius is None:
-            return
-        if rho is None or radius is None:
-            raise ValueError('backfill_rho and backfill_radius are both required')
-        if rho <= 0:
-            raise ValueError('backfill_rho must be positive')
-        if radius <= self.half_width:
-            raise ValueError('The backfill must be larger than the electrode')
-        self.backfill_rho = rho
-        self.backfill_radius = radius
-        self.half_width = radius  # The backfill is now the edge of the electrode
-        
-    def get_soil_radius(self):
-        """ Radius at which the current of a strip or rod enters the soil """
-        return self.backfill_radius or self.line_radius
-        
-    def add_backfill(self, element, length):
-        """ Include the backfill in a line element of the given length
-        
-            The element already has the radius of the backfill, so that the
-            soil starts at the outside of the backfill. The current also has to
-            pass the backfill itself. It flows outwards from the conductor, with
-            radius r, to the outside of the backfill, with radius R. The
-            resistance of this ring is
-            
-                rho_backfill/(2*pi*length) * log(R/r)
-        """
-        if self.backfill_radius is None:
-            return
-        r = self.line_radius
-        R = self.backfill_radius
-        element.backfill_resistance = self.backfill_rho/(2*pi*length)*log(R/r)
-        element.area = pi*R*length  # Half of the round surface, as for a rod
-        element.surface = 2*pi*R*length
         
     def get_size(self, size, min_pieces=None, lines=False):
         """ Find the element size to be used for this electrode
@@ -1126,22 +1223,13 @@ class NetworkElement:
             least_size = max(self.extent/min_pieces, 2*self.get_soil_radius())
         return min(size, least_size)
         
-    def split_at_layer(self):
-        """ Divide a strip or rod where it passes into the lower soil layer
-            Each element is then completely in one of the layers.
-        
-            Returns: List with (start, end) of each part
+    def no_of_divisions(self, length, size):
+        """ Number of parts of about the given size in a length
+            At least one, so that an electrode shorter than the size is not lost.
+            Rounding avoids losing a part when, for example, 0.6/0.2 is calculated
+            as 2.9999999999999996.
         """
-        start, end = self.loc, self.loc_end
-        if self.layer_depth is None:
-            return [(start, end)]
-        # Height of both ends above the place where the layers meet
-        h_start = start[2] + self.layer_depth
-        h_end = end[2] + self.layer_depth
-        if h_start*h_end >= 0:  # Both ends are in the same layer
-            return [(start, end)]
-        middle = start + (end - start)*h_start/(h_start - h_end)
-        return [(start, middle), (middle, end)]
+        return max(1, int(round(length/size, 9)))
         
     def discretise(self):
         self.elements = []
@@ -1184,8 +1272,8 @@ class NetworkElementPlate(NetworkElement):
             if abs(h_centre) < h_plate:
                 raise ValueError('A plate must be completely in one soil layer')
         # Number of elements in half of the width and half of the height
-        nw = _no_of_divisions(self.w/2, size)
-        nh = _no_of_divisions(self.h/2, size)
+        nw = self.no_of_divisions(self.w/2, size)
+        nh = self.no_of_divisions(self.h/2, size)
         # Vectors along the width and height of one element
         delta_w = self.w/(2*nw) * self.w_cap
         delta_h = self.h/(2*nh) * self.h_cap
@@ -1200,16 +1288,71 @@ class NetworkElementPlate(NetworkElement):
                 self.elements.append(element)
 
 
-class NetworkElementStrip(NetworkElement):
+class NetworkElementConductor(NetworkElement):
+    """Base class for straight conductors: strips and rods"""
     
-    def __init__(self, loc, rho, w, loc_end):
+    def __init__(self, loc, rho, loc_end):
         NetworkElement.__init__(self, loc, rho)
-        self.w = w
         self.loc_end = np.array(loc_end)
         self.extent = norm(self.loc_end - self.loc)
-        self.half_width = w/2  # Distance from the axis to the edge
-        self.line_radius = w/4  # Radius of a round conductor which has the 
-                                # same resistance as a thin strip
+        
+    def set_backfill(self, rho, radius):
+        """ Surround the strip or rod with a round backfill
+        
+            rho: Resistivity of the backfill material (ohm-m). None: no backfill
+            radius: Radius of the backfill (m)
+        """
+        if rho is None and radius is None:
+            return
+        if rho is None or radius is None:
+            raise ValueError('backfill_rho and backfill_radius are both required')
+        if rho <= 0:
+            raise ValueError('backfill_rho must be positive')
+        if radius <= self.half_width:
+            raise ValueError('The backfill must be larger than the electrode')
+        self.backfill_rho = rho
+        self.backfill_radius = radius
+        self.half_width = radius  # The backfill is now the edge of the electrode
+        
+    def get_soil_radius(self):
+        """ Radius at which the current of a strip or rod enters the soil """
+        return self.backfill_radius or self.line_radius
+        
+    def add_backfill(self, element, length):
+        """ Include the backfill in a line element of the given length
+        
+            The element already has the radius of the backfill, so that the
+            soil starts at the outside of the backfill. The current also has to
+            pass the backfill itself. It flows outwards from the conductor, with
+            radius r, to the outside of the backfill, with radius R. The
+            resistance of this ring is
+            
+                rho_backfill/(2*pi*length) * log(R/r)
+        """
+        if self.backfill_radius is None:
+            return
+        r = self.line_radius
+        R = self.backfill_radius
+        element.backfill_resistance = self.backfill_rho/(2*pi*length)*log(R/r)
+        element.area = pi*R*length  # Half of the round surface, as for a rod
+        element.surface = 2*pi*R*length
+        
+    def split_at_layer(self):
+        """ Divide a strip or rod where it passes into the lower soil layer
+            Each element is then completely in one of the layers.
+        
+            Returns: List with (start, end) of each part
+        """
+        start, end = self.loc, self.loc_end
+        if self.layer_depth is None:
+            return [(start, end)]
+        # Height of both ends above the place where the layers meet
+        h_start = start[2] + self.layer_depth
+        h_end = end[2] + self.layer_depth
+        if h_start*h_end >= 0:  # Both ends are in the same layer
+            return [(start, end)]
+        middle = start + (end - start)*h_start/(h_start - h_end)
+        return [(start, middle), (middle, end)]
         
     def discretise(self, size, lines=False):
         """ size: Size of the discrete elements (m)
@@ -1220,9 +1363,63 @@ class NetworkElementStrip(NetworkElement):
             self.add_elements(start, end, size, lines)
             
     def add_elements(self, start, end, size, lines):
+        """ Add the elements of one part of the conductor """
+        pass
+        
+    def distance_to(self, conductor):
+        """ Find the shortest distance to another strip or rod
+    
+            The distance is between the axes of both.
+        
+            Returns: (distance, location on this conductor)
+        """
+        p0, p1 = self.loc, self.loc_end  # Ends of this conductor
+        q0, q1 = conductor.loc, conductor.loc_end  # Ends of the other one
+        u = p1 - p0
+        v = q1 - q0
+        w = p0 - q0
+        pairs = []  # Pairs of points, one on each conductor
+    
+        # Case 1: The closest points are between the ends of both conductors
+        # The points are p0 + s*u and q0 + t*v. The line joining them is at right
+        # angles to both conductors, which gives two equations for s and t.
+        det = (u @ u)*(v @ v) - (u @ v)**2
+        if det > 1e-12*(u @ u)*(v @ v):  # det is 0 for parallel conductors
+            s = ((u @ v)*(v @ w) - (v @ v)*(u @ w))/det
+            t = ((u @ u)*(v @ w) - (u @ v)*(u @ w))/det
+            if 0 <= s <= 1 and 0 <= t <= 1:
+                pairs.append((p0 + s*u, q0 + t*v))
+            
+        # Case 2: One of the closest points is an end of a conductor
+        def closest_point(loc, start, vec):
+            """ Point of the conductor start to start + vec that is closest to loc """
+            part = (loc - start) @ vec/(vec @ vec)
+            return start + min(1, max(0, part))*vec
+        
+        for end in (q0, q1):
+            pairs.append((closest_point(end, p0, u), end))
+        for end in (p0, p1):
+            pairs.append((end, closest_point(end, q0, v)))
+    
+        # Select the pair with the shortest distance
+        distances = [norm(p - q) for p, q in pairs]
+        index = np.argmin(distances)
+        return distances[index], pairs[index][0]
+
+
+class NetworkElementStrip(NetworkElementConductor):
+    
+    def __init__(self, loc, rho, w, loc_end):
+        NetworkElementConductor.__init__(self, loc, rho, loc_end)
+        self.w = w
+        self.half_width = w/2  # Distance from the axis to the edge
+        self.line_radius = w/4  # Radius of a round conductor which has the 
+                                # same resistance as a thin strip
+        
+    def add_elements(self, start, end, size, lines):
         """ Add the elements of one part of the electrode """
         length = norm(start - end)
-        n = _no_of_divisions(length, size)
+        n = self.no_of_divisions(length, size)
         delta = length/n
         delta_vec = (end - start)/length*delta
         n_cap = [0,0,1]
@@ -1246,24 +1443,14 @@ class NetworkElementStrip(NetworkElement):
             self.elements.append(element)
             
     
-class NetworkElementPipe(NetworkElement):
+class NetworkElementPipe(NetworkElementConductor):
     
     def __init__(self, loc, rho, radius, loc_end):
-        NetworkElement.__init__(self, loc, rho)
+        NetworkElementConductor.__init__(self, loc, rho, loc_end)
         self.radius = radius
-        self.loc_end = np.array(loc_end)
-        self.extent = norm(self.loc_end - self.loc)
         self.half_width = radius  # Distance from the axis to the edge
         self.line_radius = radius
         
-    def discretise(self, size, lines=False):
-        """ size: Size of the discrete elements (m)
-            lines: True: Use line elements instead of circular plates
-        """
-        NetworkElement.discretise(self)
-        for start, end in self.split_at_layer():
-            self.add_elements(start, end, size, lines)
-            
     def add_elements(self, start, end, size, lines):
         """ Add the elements of one part of the electrode """
         def perp_vec(vec): 
@@ -1275,7 +1462,7 @@ class NetworkElementPipe(NetworkElement):
             return v1 / norm(v1)
             
         length = norm(start - end)
-        n = _no_of_divisions(length, size)
+        n = self.no_of_divisions(length, size)
         delta = length/n
         delta_vec = (end - start)/length*delta
         h_cap = delta_vec / norm(delta_vec)
@@ -1294,45 +1481,6 @@ class NetworkElementPipe(NetworkElement):
             self.elements.append(element)
             
             
-def _conductor_distance(p0, p1, q0, q1):
-    """ Find the shortest distance between two straight conductors
-    
-        p0, p1: End coordinates of the first conductor
-        q0, q1: End coordinates of the second conductor
-        Returns: (distance, location on the first conductor)
-    """
-    u = p1 - p0
-    v = q1 - q0
-    w = p0 - q0
-    pairs = []  # Pairs of points, one on each conductor
-    
-    # Case 1: The closest points are between the ends of both conductors
-    # The points are p0 + s*u and q0 + t*v. The line joining them is at right
-    # angles to both conductors, which gives two equations for s and t.
-    det = (u @ u)*(v @ v) - (u @ v)**2
-    if det > 1e-12*(u @ u)*(v @ v):  # det is 0 for parallel conductors
-        s = ((u @ v)*(v @ w) - (v @ v)*(u @ w))/det
-        t = ((u @ u)*(v @ w) - (u @ v)*(u @ w))/det
-        if 0 <= s <= 1 and 0 <= t <= 1:
-            pairs.append((p0 + s*u, q0 + t*v))
-            
-    # Case 2: One of the closest points is an end of a conductor
-    def closest_point(loc, start, vec):
-        """ Point of the conductor start to start + vec that is closest to loc """
-        part = (loc - start) @ vec/(vec @ vec)
-        return start + min(1, max(0, part))*vec
-        
-    for end in (q0, q1):
-        pairs.append((closest_point(end, p0, u), end))
-    for end in (p0, p1):
-        pairs.append((end, closest_point(end, q0, v)))
-    
-    # Select the pair with the shortest distance
-    distances = [norm(p - q) for p, q in pairs]
-    index = np.argmin(distances)
-    return distances[index], pairs[index][0]
-
-
 class ElectrodesTouchError(ValueError):
     """ Error raised if electrodes of two subnets touch
         They are then a single electrode and cannot have different voltages
@@ -1370,13 +1518,8 @@ class Network:
                        None: uniform soil
             layer_depth: Depth of the upper soil layer (m)
         """
-        if (rho_lower is None) != (layer_depth is None):
-            raise ValueError('rho_lower and layer_depth are both required')
-        if rho_lower is not None and min(rho, rho_lower, layer_depth) <= 0:
-            raise ValueError('Resistivities and layer_depth must be positive')
+        self.soil = Soil(rho, rho_lower, layer_depth)
         self.rho = rho
-        self.rho_lower = rho_lower
-        self.layer_depth = layer_depth
         self.Ig = [Ig]
         
         self.elements = [[]]
@@ -1408,10 +1551,9 @@ class Network:
     # Model formulation functions
         
     def __add__(self, obj):
-        soil = (self.rho, self.rho_lower, self.layer_depth)
-        if soil != (obj.rho, obj.rho_lower, obj.layer_depth):
+        if not self.soil.is_same(obj.soil):
             raise ValueError('Both networks must have the same soil')
-        retobj = Network(self.rho, 0, self.rho_lower, self.layer_depth)
+        retobj = Network(self.rho, 0, self.soil.rho_lower, self.soil.layer_depth)
         retobj.Ig = self.Ig + obj.Ig
         retobj.elements = self.elements + obj.elements
         return retobj
@@ -1549,7 +1691,7 @@ class Network:
             for element_no, element in enumerate(subnet):
                 if element.backfill_radius and not lines:
                     raise ValueError('Electrodes with backfill need lines=True')
-                element.layer_depth = self.layer_depth
+                element.layer_depth = self.soil.layer_depth
                 size = element.get_size(desc_size, min_pieces, lines)
                 element.discretise(size, lines)
                 new_elements = element.get_discrete_elements()
@@ -1574,8 +1716,7 @@ class Network:
         conductors = []
         for subnet_no, subnet in enumerate(self.elements):
             for element in subnet:
-                if isinstance(element, NetworkElementStrip) \
-                   or isinstance(element, NetworkElementPipe):
+                if isinstance(element, NetworkElementConductor):
                     conductors.append((subnet_no, element))
                     
         # Compare each pair of conductors of different subnets
@@ -1595,8 +1736,7 @@ class Network:
                 if np.any(a_min - limit > b_max) or np.any(b_min - limit > a_max):
                     continue
                     
-                distance, loc = _conductor_distance(a.loc, a.loc_end, 
-                                                    b.loc, b.loc_end)
+                distance, loc = a.distance_to(b)
                 if distance < limit:
                     raise ElectrodesTouchError(a.id, b.id, loc)
                     
@@ -1632,57 +1772,6 @@ class Network:
                                                LOC[i])
             selected[i] = not np.any(overlap)
         return np.flatnonzero(selected)
-        
-    def _get_images(self, element, point_lower=False):
-        """ Get the images of an element, see _soil_images()
-        
-            point_lower: True: The potential is required in the lower layer
-        """
-        if self.layer_depth is None:
-            return [(1, False, 0), (1, True, 0)]  # Uniform soil
-        source_lower = element.loc[2] < -self.layer_depth
-        return _soil_images(self.rho, self.rho_lower, self.layer_depth, 
-                            source_lower, point_lower)
-        
-    def _potential_coefficient(self, element, loc):
-        """ Potential at a location when the element gives off 1 A
-            Includes all images of the element.
-        
-            loc: Coordinates of one point, or an array of many points with the
-                 coordinates in the last axis
-        """
-        loc = np.array(loc, dtype=float)
-        coeff = np.zeros(loc.shape[:-1])
-        if self.layer_depth is None:
-            is_lower = np.zeros(coeff.shape, dtype=bool)
-        else:
-            is_lower = loc[..., 2] < -self.layer_depth
-            
-        # Longest side of the element
-        size = max(norm(side) for side in element.sides if side is not None)
-        
-        # The images depend on the layer in which the point is
-        for point_lower in (False, True):
-            selected = is_lower == point_lower
-            if not np.any(selected):
-                continue
-            points = loc[selected]
-            z = points[:, 2]
-            # Square of the horizontal distance from the element
-            r2 = np.sum((points[:, :2] - element.loc[:2])**2, axis=1)
-            total = 0
-            for weight, mirror, shift in self._get_images(element, point_lower):
-                z_image = shift + (-element.loc[2] if mirror else element.loc[2])
-                distance = max(np.min(z) - z_image, z_image - np.max(z))
-                if shift != 0 and distance > 5*size:
-                    # From far away an image acts like a point. This is faster.
-                    total += weight*self.rho/(4*pi)/np.sqrt(r2 + (z - z_image)**2)
-                else:
-                    # Moving the image up is the same as moving the points down
-                    moved = points - np.array([0, 0, shift])
-                    total += weight*element.pot_coeff(moved, mirror)
-            coeff[selected] = total
-        return coeff[()]  # A number if loc is one point
         
     def _get_electrode(self, owner):
         """ Get electrode from its (subnet no, electrode no) """
@@ -1760,7 +1849,7 @@ class Network:
         # A1 - P(n x n)
         # Pij is the potential at element i when element j gives off 1 A.
         # Pij' is the same for the mirror image of element j. With two soil
-        # layers there are more images, see _soil_images().
+        # layers there are more images, see Soil.images().
         # An element with backfill also has the voltage across the backfill,
         # which depends on its own current only. It is added to Pii.
         
@@ -1772,7 +1861,7 @@ class Network:
         # Fill one column at a time: the potential at all elements for the
         # current of one element
         for slno, element in enumerate(self.discrete_elements):
-            self.A[0:n, slno] = self._potential_coefficient(element, LOC)
+            self.A[0:n, slno] = element.potential(LOC, self.soil)
             # The metal is at a higher voltage than the soil around the backfill
             self.A[slno, slno] += element.backfill_resistance
             if progress is not None:
@@ -1993,7 +2082,7 @@ class Network:
         # Add up the potentials due to the current of each element and its images
         v = 0
         for slno, element in enumerate(self.discrete_elements):
-            v += self._potential_coefficient(element, loc) * self.I[slno]
+            v += element.potential(loc, self.soil) * self.I[slno]
         return v
     
     def solve_surface_potential(self, grid=(20,20), 
@@ -2060,28 +2149,15 @@ class Network:
         y = np.array(y, dtype=float)
         V = np.zeros(x.shape, dtype=self.I.dtype)
         
-        LOC = np.stack((x, y, np.zeros(x.shape)), axis=-1)  # z = 0 at surface
+        # List of points (n x 3), with z = 0 at the surface
+        LOC = np.column_stack((x.flatten(), y.flatten(), np.zeros(x.size)))
         
-        # Add up the potentials due to the current of each element
-        # Symmetry allows doubling of voltage on account of mirror geometry
+        # Solving the model gave the current of each element. The potential at a
+        # point is the sum of current x potential for 1 A of all elements.
         n = len(self.discrete_elements)
         for slno, element in enumerate(self.discrete_elements):
-            (xe, ye, ze) = element.loc
-            for weight, mirror, shift in self._get_images(element):
-                if mirror:
-                    continue  # Included by doubling the others
-                z_image = ze + shift
-                if isinstance(element, DiscreteElementLine) \
-                   and element.length > abs(z_image):
-                    # A line longer than its depth is too close to the surface to
-                    # be taken as a point, so use the exact potential
-                    moved = LOC - np.array([0, 0, shift])
-                    coeff = element.pot_coeff(moved) * 2
-                else:
-                    # Distance of all points from the image
-                    D = np.sqrt((x - xe)**2 + (y - ye)**2 + z_image**2)
-                    coeff = self.rho/(4*pi*D) * 2
-                V += self.I[slno] * weight * coeff
+            coeff = element.surface_potential(LOC, self.soil)
+            V += self.I[slno] * coeff.reshape(x.shape)
             if progress is not None:
                 progress((slno+1)/n)
         return V
@@ -2432,8 +2508,7 @@ class Network:
         styler = plot_cycler()
         for subnet, style in zip(self.elements, styler):
             for element in subnet:
-                if isinstance(element, NetworkElementStrip) \
-                   or isinstance(element, NetworkElementPipe):
+                if isinstance(element, NetworkElementConductor):
                     start = element.loc
                     end = element.loc_end
                     X = [start[0], end[0]]
@@ -2538,8 +2613,7 @@ class Network:
             styler = plot_cycler()
             for subnet, style in zip(self.elements, styler):
                 for element in subnet:
-                    if isinstance(element, NetworkElementStrip) \
-                       or isinstance(element, NetworkElementPipe):
+                    if isinstance(element, NetworkElementConductor):
                         start = element.loc
                         end = element.loc_end
                         X = [start[0], end[0]]
