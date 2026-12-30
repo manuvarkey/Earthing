@@ -218,22 +218,24 @@ network.solve_model()
 Measure with four pins at equal distances (Wenner method), for several distances:
 
 ```python
-from earthing import Network, Soil, resistivity_wenner
+from earthing import Network, Soil, apparent_resistivity
 
 spacing = [1, 2, 4, 8, 16, 32]                   # Between adjacent pins, m
 resistance = [16.4, 9.2, 5.95, 4.35, 3.1, 1.94]  # Measured, ohm
-resistivity = resistivity_wenner(spacing, resistance)
+resistivity = apparent_resistivity(spacing=spacing, resistance=resistance)
 
-soil = Soil.from_wenner(spacing, resistivity)
+soil = Soil.from_measurements(spacing=spacing, resistivity=resistivity)
 print(soil.rho, soil.rho_lower, soil.layer_depth)
 
 # Compare the soil found with the measurements.
-print(soil.wenner_resistivity(spacing) / resistivity)
+print(soil.predict_measurements(spacing=spacing) / resistivity)
 
-network = Network(soil.rho, 500.0, soil.rho_lower, soil.layer_depth)
+network = Network(rho=soil.rho, Ig=500.0, rho_lower=soil.rho_lower,
+                  layer_depth=soil.layer_depth)
 ```
 
 - Always make the comparison. If a value differs a lot, the measurement may be wrong, or the soil may have more than two layers.
+- Keep the pins short: the spacing should be at least 10 times their depth. In a simulation with pins of 0.3 m, a spacing of 0.5 m gave a value 15 % too low.
 - Use some spacings that are smaller than the depth of the upper layer, and some that are several times larger. Otherwise the result is not reliable.
 - If both resistivities are almost equal, the soil is uniform and the depth has no meaning.
 - Resistivity changes with the season. Measure in the dry season, or allow for it.

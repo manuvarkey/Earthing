@@ -8,6 +8,7 @@ standards are in ``validation/``.
 import os
 import subprocess
 import sys
+import warnings
 
 import numpy as np
 import pytest
@@ -667,6 +668,9 @@ def test_two_layers_errors():
     assert (joined.soil.rho_lower, joined.soil.layer_depth) == (500, 2)
     assert library.Soil(100, 500, 2) == library.Soil(100, 500, 2) != library.Soil(100)
     assert library.Soil(100) != 100
+    for soil in (library.Soil(100), library.Soil(100, 500, 2)):
+        with pytest.raises(ValueError):
+            soil.images(source_layer='upper', point_layer='Lower')
     network = library.Network(100, 1, 500, 1.5)
     network.add_plate([0, 0, -1.5], 1, 1)
     with pytest.raises(ValueError):
@@ -683,12 +687,13 @@ def test_soil_images_of_a_point_source(soil, position):
     rho, rho_lower, depth = soil
     z_source = -position*depth
     r = np.array([.05, .7, 3, 20, 100])  # Horizontal distance from the source
-    images = {point_lower: library.Soil(*soil).images(position > 1, point_lower)
-              for point_lower in (False, True)}
+    source_layer = 'lower' if position > 1 else 'upper'
+    images = {layer: library.Soil(*soil).images(source_layer=source_layer, point_layer=layer)
+              for layer in ('upper', 'lower')}
 
-    def potential_and_slope(z, point_lower):
+    def potential_and_slope(z, layer):
         v = slope = 0
-        for weight, mirror, shift in images[point_lower]:
+        for weight, mirror, shift in images[layer]:
             height = z - ((-z_source if mirror else z_source) + shift)
             distance = np.sqrt(r**2 + height**2)
             v = v + weight*rho/(4*np.pi*distance)
@@ -696,25 +701,25 @@ def test_soil_images_of_a_point_source(soil, position):
         return v, slope
 
     # 1. No current through the surface
-    v, slope = potential_and_slope(0, False)
+    v, slope = potential_and_slope(0, 'upper')
     assert np.all(np.abs(slope)*r < 1e-9*v)
     # 2 and 3. Same potential and current on both sides of the boundary
-    v_upper, slope_upper = potential_and_slope(-depth, False)
-    v_lower, slope_lower = potential_and_slope(-depth, True)
+    v_upper, slope_upper = potential_and_slope(-depth, 'upper')
+    v_lower, slope_lower = potential_and_slope(-depth, 'lower')
     assert v_upper == pytest.approx(v_lower, rel=5e-3)
     assert np.all(np.abs(slope_upper/rho - slope_lower/rho_lower) < 1e-3*v_lower/rho_lower/r)
     # No image inside the layer of the point, except the source itself
-    for point_lower, layer_images in images.items():
+    for layer, layer_images in images.items():
         for weight, mirror, shift in layer_images:
             z = (-z_source if mirror else z_source) + shift
             if (mirror, shift) != (False, 0) and weight != 0:
-                assert z >= -depth if point_lower else not -depth < z < 0
+                assert z >= -depth if layer == 'lower' else not -depth < z < 0
 
 
 @pytest.mark.parametrize('soil', [(100, 500, 2), (500, 50, 1.5), (300, 100, 6)])
-def test_soil_from_wenner_measurements(soil):
+def test_soil_from_measurements(soil):
     spacing = np.array([.5, 1, 2, 3, 5, 8, 12, 20, 30])
-    measured = library.Soil(*soil).wenner_resistivity(spacing)
+    measured = library.Soil(*soil).predict_measurements(spacing)
     # Independent check with the series of the textbooks
     K = (soil[1] - soil[0])/(soil[1] + soil[0])
     n = np.arange(1, 400)[:, np.newaxis]
@@ -722,26 +727,28 @@ def test_soil_from_wenner_measurements(soil):
     series = np.sum(K**n*(1/np.sqrt(1 + x**2) - 1/np.sqrt(4 + x**2)), axis=0)
     assert measured == pytest.approx(soil[0]*(1 + 4*series), rel=1e-3)
     # The soil is found again, also if the measurements are not exact
-    found = library.Soil.from_wenner(spacing, measured)
+    found = library.Soil.from_measurements(spacing, measured)
     assert (found.rho, found.rho_lower, found.layer_depth) == pytest.approx(soil, rel=1e-3)
     errors = np.array([1.03, .97, 1.02, .98, 1.03, 1, .97, 1.02, .99])
-    found = library.Soil.from_wenner(spacing, measured*errors)
+    found = library.Soil.from_measurements(spacing, measured*errors)
     assert (found.rho, found.rho_lower, found.layer_depth) == pytest.approx(soil, rel=.15)
 
 
-def test_wenner_uniform_soil_and_errors():
+def test_measurements_in_uniform_soil_and_errors():
     spacing = [1, 2, 4, 8]
-    assert library.Soil(100).wenner_resistivity(spacing) == pytest.approx([100]*4)
-    assert library.Soil(100).wenner_resistivity(2) == pytest.approx(100)
-    found = library.Soil.from_wenner(spacing, [100]*4)
+    assert library.Soil(100).predict_measurements(spacing) == pytest.approx([100]*4)
+    assert library.Soil(100).predict_measurements(2) == pytest.approx(100)
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore')  # Two layers cannot be clear here
+        found = library.Soil.from_measurements(spacing, [100]*4)
     assert (found.rho, found.rho_lower) == pytest.approx((100, 100), rel=.01)
     # Pins on the surface, and pins which are deep compared to their distance
-    assert library.resistivity_wenner(2, 5) == pytest.approx(2*np.pi*2*5)
-    assert library.resistivity_wenner(1, 5, 1000) == pytest.approx(4*np.pi*5, rel=.01)
+    assert library.apparent_resistivity(2, 5) == pytest.approx(2*np.pi*2*5)
+    assert library.apparent_resistivity(1, 5, 1000) == pytest.approx(4*np.pi*5, rel=.01)
     # Only the start of the change is seen, so the lower layer is not clear
     with pytest.warns(UserWarning):
-        library.Soil.from_wenner([1, 2, 3], [100, 100, 1000])
+        library.Soil.from_measurements([1, 2, 3], [100, 100, 1000])
     for a, rho in (([1, 2], [100, 90]), ([1, 2, 2], [100, 90, 90]), ([1, 2, 3], [100, 90]), 
                    ([1, 2, 3], [100, 90, 0]), ([0, 2, 3], [100, 90, 80])):
         with pytest.raises(ValueError):
-            library.Soil.from_wenner(a, rho)
+            library.Soil.from_measurements(a, rho)

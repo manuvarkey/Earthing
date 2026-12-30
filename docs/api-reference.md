@@ -8,7 +8,7 @@ This reference documents the public names exported by `earthing` (the module's `
 
 ```python
 from earthing import (
-    Network, Soil, resistivity_wenner,
+    Network, Soil, apparent_resistivity,
     resistance_plate, resistance_pipe, resistance_strip,
     resistance_grid, resistance_grid_schwarz, resistance_grid_with_rods,
     e_step_50, e_touch_50, e_step_70, e_touch_70,
@@ -25,21 +25,21 @@ from earthing import (
 
 ## Soil resistivity
 
-### `resistivity_wenner(a, R, b=0)`
+### `apparent_resistivity(spacing, resistance, pin_depth=0)`
 
-Apparent resistivity from a measurement with four pins at equal distances (Wenner method), IEEE Std 80 Eq. (44). With `b=0` it is 2πaR, Eq. (45).
+Apparent resistivity from a measurement with four pins at equal distances (Wenner method), IEEE Std 80 Eq. (44). With a `pin_depth` of 0 it is 2π·spacing·resistance, Eq. (45).
 
-- `a`: distance between adjacent pins, m.
-- `R`: measured resistance, ohms.
-- `b`: depth of the pins, m.
+- `spacing`: distance between adjacent pins, m.
+- `resistance`: measured resistance, ohms.
+- `pin_depth`: depth of the pins, m. The equation takes a pin as a point at this depth. For driven pins 0 was closer in the cases checked.
 - Returns: apparent resistivity, ohm-m. All inputs can be arrays.
 
 ### `Soil(rho, rho_lower=None, layer_depth=None)`
 
 Uniform soil, or soil with two layers. The arguments are those of `Network`.
 
-- `Soil.from_wenner(spacing, resistivity)`: finds the two layers which fit the measurements best. Needs at least 3 different spacings. The ratio of the resistivities is searched from 1/100 to 100, and the depth from half of the smallest spacing to the largest one. A warning is given if the best value is at such a limit. Returns a `Soil` with `rho`, `rho_lower` and `layer_depth`.
-- `soil.wenner_resistivity(spacing)`: the apparent resistivity that a measurement would give in this soil.
+- `Soil.from_measurements(spacing, resistivity)`: finds the two layers which fit the measurements best. Needs at least 3 different spacings. The ratio of the resistivities is searched from 1/100 to 100, and the depth from half of the smallest spacing to the largest one. A warning is given if the best value is at such a limit. Returns a `Soil` with `rho`, `rho_lower` and `layer_depth`.
+- `soil.predict_measurements(spacing)`: the apparent resistivity that a measurement would give in this soil. The pins are taken as points at the surface, which is close if the spacing is at least 10 times their depth.
 
 ## Resistance calculations
 

@@ -480,16 +480,16 @@ def _ieee80_cases() -> List[Case]:
     # Table E.2 were calculated by IEEE for the two soils of Table E.1.
     cases.append(Case(
         "IEEE80-E2-resistivity", IEEE80, "Eq. (45), Table E.2",
-        "Apparent resistivity for 4.573 m between pins and 3.85 ohm", "resistivity_wenner",
-        lambda: float(e.resistivity_wenner(4.573, 3.85)), 110.71, "ohm-m"))
+        "Apparent resistivity for 4.573 m between pins and 3.85 ohm", "apparent_resistivity",
+        lambda: float(e.apparent_resistivity(4.573, 3.85)), 110.71, "ohm-m"))
     for number, soil, table in WENNER_SOILS:
         for spacing in (0.305, 4.573, 9.146, 21.341, 45.731):
             known = spacing > 2
             cases.append(Case(
                 "IEEE80-E2-soil{}-{}m".format(number, spacing), IEEE80, "Table E.2",
                 "Apparent resistivity in soil {} for {} m between pins".format(number, spacing),
-                "Soil.wenner_resistivity",
-                (lambda s=soil, a=spacing: float(e.Soil(*s).wenner_resistivity(a))),
+                "Soil.predict_measurements",
+                (lambda s=soil, a=spacing: float(e.Soil(*s).predict_measurements(a))),
                 table[WENNER_SPACINGS.index(spacing)], "ohm-m", rtol=RTOL_ROUNDING if known else None,
                 note="" if known else
                 "Informational: for pins this close the value must be that of the upper layer, {} ohm-m. "
@@ -497,8 +497,8 @@ def _ieee80_cases() -> List[Case]:
         for item, reference, unit in zip(("rho", "rho_lower", "layer_depth"), soil, ("ohm-m", "ohm-m", "m")):
             cases.append(Case(
                 "IEEE80-E2-fit{}-{}".format(number, item), IEEE80, "Tables E.1 and E.2",
-                "Soil {} found from Table E.2: {}".format(number, item), "Soil.from_wenner",
-                (lambda a=table, b=item: getattr(e.Soil.from_wenner(WENNER_SPACINGS[3:], a[3:]), b)),
+                "Soil {} found from Table E.2: {}".format(number, item), "Soil.from_measurements",
+                (lambda a=table, b=item: getattr(e.Soil.from_measurements(WENNER_SPACINGS[3:], a[3:]), b)),
                 reference, unit, rtol=0.02,
                 note="The three shortest spacings are left out, as Table E.2 is too low there."))
     return cases

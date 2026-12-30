@@ -29,7 +29,7 @@ from numpy.linalg import norm, solve
 # Matplotlib is imported in the plotting functions only, so the calculations
 # can be used without it.
 
-__all__ = ["Network", "Soil", "resistivity_wenner",
+__all__ = ["Network", "Soil", "apparent_resistivity",
            "resistance_plate", "resistance_pipe", "resistance_strip",
            "resistance_grid", "resistance_grid_schwarz",
            "resistance_grid_with_rods",
@@ -55,23 +55,30 @@ eplot_linewidth = 3
 
 ## Soil resistivity functions
 
-def resistivity_wenner(a, R, b=0):
+def apparent_resistivity(spacing, resistance, pin_depth=0):
     """ Resistivity of soil from a measurement with four pins (Wenner method)
-        The pins are in a straight line at equal distances. This is the
-        resistivity which uniform soil would have. It is called the apparent
-        resistivity. Measure with several distances and use Soil.from_wenner()
-        to find two layers.
+        The pins are in a straight line at equal distances. The result is the
+        resistivity which uniform soil would have, called the apparent
+        resistivity. Measure with several spacings and use 
+        Soil.from_measurements() to find two layers.
         
-        a: Distance between adjacent pins (m)
-        R: Measured resistance, voltage between the inner pins divided by the
-           current through the outer pins (ohm)
-        b: Depth of the pins (m). Can be 0 if it is small compared to a.
+        spacing: Distance between adjacent pins (m)
+        resistance: Measured resistance, voltage between the inner pins divided
+                    by the current through the outer pins (ohm)
+        pin_depth: Depth of the pins (m). The equation takes each pin as a point
+                   at this depth. A driven pin gives off current along its whole
+                   length, and 0 was then closer to the correct value in the
+                   cases checked. Best is a spacing of at least 10 times the
+                   depth, for which the depth has little effect.
         Returns: Apparent resistivity (ohm-m)
         
         Reference:
-            IEEE 80, Eq. (44). With b = 0 this is Eq. (45), 2*pi*a*R
+            IEEE 80, Eq. (44). For a pin_depth of 0 this is Eq. (45), 
+            2*pi*spacing*resistance
     """
-    a, R, b = (np.asarray(value, dtype=float) for value in (a, R, b))
+    a = np.asarray(spacing, dtype=float)
+    b = np.asarray(pin_depth, dtype=float)
+    R = np.asarray(resistance, dtype=float)
     return 4*pi*a*R/(1 + 2*a/np.sqrt(a**2 + 4*b**2) - a/np.sqrt(a**2 + b**2))
 
 ## Resistance functions
@@ -793,17 +800,17 @@ class Soil:
         return (self.rho, self.rho_lower, self.layer_depth) \
                == (soil.rho, soil.rho_lower, soil.layer_depth)
         
-    def is_lower(self, z):
-        """ Check if points are in the lower layer
+    def layer_of(self, z):
+        """ Find the layer in which points are
         
             z: z coordinate of one point, or an array for many points
-            Returns: True or False for each point. Uniform soil: always False
+            Returns: 'upper' or 'lower' for each point. Uniform soil: 'upper'
         """
         if self.layer_depth is None:
-            return np.zeros(np.shape(z), dtype=bool)
-        return np.asarray(z) < -self.layer_depth
+            return np.full(np.shape(z), 'upper')
+        return np.where(np.asarray(z) < -self.layer_depth, 'lower', 'upper')
         
-    def images(self, source_lower, point_lower):
+    def images(self, source_layer, point_layer):
         """ Find the images of an element
     
             The formula for the potential of an element is for soil without any
@@ -842,8 +849,9 @@ class Soil:
             The images depend on the layer of the point also. They stand for what
             happens outside that layer, so none of them may lie inside it.
         
-            source_lower: True: The element is in the lower layer
-            point_lower: True: The potential is required in the lower layer
+            source_layer: Layer of the element, 'upper' or 'lower'
+            point_layer: Layer in which the potential is required, 'upper' or 
+                         'lower'
             Returns: List with (weight, mirror, shift) for each image
                 weight: Factor for the potential of the element in uniform soil 
                         with the resistivity of the upper layer
@@ -851,6 +859,10 @@ class Soil:
                         True: Copy of its mirror image in the ground surface
                 shift: Distance by which this copy is moved up (m). Negative: down
         """
+        for layer in (source_layer, point_layer):
+            if layer not in ('upper', 'lower'):
+                raise ValueError("A layer must be 'upper' or 'lower'")
+                
         if self.layer_depth is None:
             # Uniform soil: the element and its mirror image in the surface
             return [(1, False, 0), (1, True, 0)]
@@ -864,20 +876,20 @@ class Soil:
             n_trips += 1
         
         images = []
-        if not source_lower and not point_lower:
+        if source_layer == 'upper' and point_layer == 'upper':
             # Case 1: Both in the upper layer, see the sketch above
             # n = 0 is the element and its mirror image, as in uniform soil.
             # Positive n are the images above, and negative n the ones below.
             for n in range(-n_trips, n_trips+1):
                 images.append((K**abs(n), False, 2*n*depth))
                 images.append((K**abs(n), True, 2*n*depth))
-        elif source_lower != point_lower:
+        elif source_layer != point_layer:
             # Case 2: In different layers
             # The current has to pass the boundary once. Conditions 2 and 3 give the
             # factor 1 + K for this, and it is the same in both directions.
             # For a point in the lower layer all images are above. For a point in 
             # the upper layer the copies are below and the mirror images above.
-            side = -1 if source_lower else 1
+            side = -1 if source_layer == 'lower' else 1
             for n in range(0, n_trips+1):
                 images.append(((1 + K)*K**n, False, side*2*n*depth))
                 images.append(((1 + K)*K**n, True, 2*n*depth))
@@ -895,18 +907,23 @@ class Soil:
                 images.append((ratio*(1 + K)*(1 - K)*K**n, True, 2*n*depth))
         return images
         
-    def wenner_resistivity(self, spacing):
-        """ Find the apparent resistivity that a measurement with four pins 
-            would give in this soil, see resistivity_wenner()
+    def predict_measurements(self, spacing):
+        """ Find the apparent resistivity which a measurement with four pins 
+            would give in this soil, see apparent_resistivity()
+            
+            The depth of the pins is left out: each pin is taken as a point at
+            the surface. This is close if the spacing is at least 10 times the
+            depth of the pins.
             
             spacing: Distance between adjacent pins (m), a number or an array
             Returns: Apparent resistivity (ohm-m)
         """
         a = np.asarray(spacing, dtype=float)
         
-        # Each pin is a point at the surface, so it is in the upper layer. The
-        # images are straight above and below the pin.
-        weight, mirror, shift = np.array(self.images(False, False)).T
+        # The pins are at the surface, so they are in the upper layer. The images
+        # are straight above and below each pin, at the distance shift.
+        images = self.images(source_layer='upper', point_layer='upper')
+        weight, mirror, shift = np.array(images).T
         
         def potential(distance):
             """ Potential at the surface when a pin gives off 1 A """
@@ -917,21 +934,21 @@ class Soil:
         # pin is at distance a from one of them and 2*a from the other one, so
         # its potential is V(a) - V(2*a). The other inner pin has the same value
         # with the opposite sign.
-        R = 2*(potential(a) - potential(2*a))
-        return resistivity_wenner(a, R)
+        resistance = 2*(potential(a) - potential(2*a))
+        return apparent_resistivity(spacing=a, resistance=resistance)
         
     @classmethod
-    def from_wenner(cls, spacing, resistivity):
+    def from_measurements(cls, spacing, resistivity):
         """ Find the soil with two layers that fits measurements with four pins
         
-            Many soils are tried, and the one with the smallest differences is
-            used. The differences are relative, so that high and low values 
-            count the same. Compare the result with the measurements, using
-            wenner_resistivity().
+            Many soils are tried. For each one the expected measurements are
+            calculated, and the soil with the smallest differences is used. 
+            Check the result by comparing predict_measurements() with the
+            measurements.
             
             spacing: Distances between adjacent pins (m), at least 3
-            resistivity: Apparent resistivity for each distance (ohm-m), see
-                         resistivity_wenner()
+            resistivity: Apparent resistivity for each spacing (ohm-m), see
+                         apparent_resistivity()
             Returns: Soil
         """
         spacing = np.array(spacing, dtype=float)
@@ -943,46 +960,67 @@ class Soil:
         if np.any(spacing <= 0) or np.any(resistivity <= 0):
             raise ValueError('Spacings and resistivities must be positive')
             
-        def fit(log_ratio, log_depth):
-            """ Find the best soil with the given ratio of the resistivities and
-                depth of the upper layer
-                Returns: (sum of squares of the differences, soil)
+        # A soil has three unknown values: both resistivities and the depth. Only
+        # two are searched, the ratio of the resistivities and the depth. The
+        # resistivity of the upper layer only scales all the measurements, so 
+        # try_soil() calculates it directly.
+        #
+        # The search uses logarithms of all values. A step then changes a value
+        # by the same percentage, whether it is small or large.
+        
+        def try_soil(log_ratio, log_depth):
+            """ Compare a soil with the measurements
+            
+                log_ratio: Logarithm of rho_lower/rho
+                log_depth: Logarithm of the depth of the upper layer
+                Returns: (error, soil)
             """
-            ratio, depth = np.exp(log_ratio), np.exp(log_depth)
-            # The apparent resistivity is proportional to that of the upper
-            # layer. So calculate for 1 ohm-m, and then scale the result to the 
-            # measurements.
-            soil = cls(1, ratio, depth)
-            difference = np.log(resistivity/soil.wenner_resistivity(spacing))
-            log_rho = np.mean(difference)
-            rho = float(np.exp(log_rho))
-            return (np.sum((difference - log_rho)**2), 
-                    cls(rho, float(rho*ratio), float(depth)))
-                    
-        # Limits of the search. Logarithms are used, as the values can differ
-        # by many times.
-        # Lower layer: 1/100 to 100 times the resistivity of the upper one
-        # Depth: half of the smallest spacing to the largest spacing. Other
-        #        depths have little effect on the measurements.
+            ratio = float(np.exp(log_ratio))
+            depth = float(np.exp(log_depth))
+            # Expected measurements if the upper layer had 1 ohm-m
+            unit_soil = cls(rho=1, rho_lower=ratio, layer_depth=depth)
+            expected = unit_soil.predict_measurements(spacing=spacing)
+            # The average of measured/expected gives the upper resistivity
+            log_scale = np.log(resistivity/expected)
+            rho = float(np.exp(np.mean(log_scale)))
+            # What is left are the differences which scaling cannot remove
+            error = np.sum((log_scale - np.mean(log_scale))**2)
+            return error, cls(rho=rho, rho_lower=rho*ratio, layer_depth=depth)
+            
+        # Step 1: Set the limits of the search, as [ratio, depth]
+        # The depth is from half of the smallest spacing to the largest spacing.
+        # Layers outside this range have little effect on the measurements.
         low = np.log([1/100, np.min(spacing)/2])
         high = np.log([100, np.max(spacing)])
         
-        # Try a table of 15 x 15 soils. Then search again around the best one,
-        # each time with half of the range.
+        # Start with the complete range
         centre = (low + high)/2
         half_range = (high - low)/2
         best_error = inf
-        for step in range(20):
+        for search_round in range(20):
+            # Step 2: Divide the range into a table of 15 x 15 soils. The range
+            # must not go outside the limits.
             start = np.maximum(centre - half_range, low)
             end = np.minimum(centre + half_range, high)
-            for log_ratio in np.linspace(start[0], end[0], 15):
-                for log_depth in np.linspace(start[1], end[1], 15):
-                    error, soil = fit(log_ratio, log_depth)
+            log_ratios = np.linspace(start[0], end[0], 15)
+            log_depths = np.linspace(start[1], end[1], 15)
+            
+            # Step 3: Try each soil of the table and keep the best one so far
+            for log_ratio in log_ratios:
+                for log_depth in log_depths:
+                    error, soil = try_soil(log_ratio, log_depth)
                     if error < best_error:
-                        best_error, best_soil = error, soil
+                        best_error = error
+                        best_soil = soil
                         centre = np.array([log_ratio, log_depth])
+                        
+            # Step 4: Search again around the best soil, in half of the range.
+            # After 20 rounds the range is about a million times smaller. Halving
+            # is slow enough not to lose the best soil between two points of the 
+            # table.
             half_range = half_range/2
             
+        # Step 5: If the best soil is at a limit, the real one may be outside
         if np.any(np.isclose(centre, low)) or np.any(np.isclose(centre, high)):
             warnings.warn('The measurements do not show two layers clearly. Check '
                           'the result, or measure with more spacings',
@@ -1039,17 +1077,17 @@ class DiscreteElement:
         # layer of the point. The element is in one layer, but the points can be
         # in both. So go through the layers one by one, and calculate all points
         # of that layer together.
-        source_lower = soil.is_lower(self.loc[2])
-        points_lower = soil.is_lower(loc[..., 2])
-        for layer_is_lower in (False, True):  # First upper, then lower layer
+        source_layer = soil.layer_of(self.loc[2])
+        points_layer = soil.layer_of(loc[..., 2])
+        for layer in ('upper', 'lower'):
             # Step 1: Select the points which are in this layer
-            selected = points_lower == layer_is_lower
+            selected = points_layer == layer
             if not np.any(selected):
                 continue  # No points in this layer
             points = loc[selected]
             
             # Step 2: Get the images which are valid for this layer
-            images = soil.images(source_lower, layer_is_lower)
+            images = soil.images(source_layer=source_layer, point_layer=layer)
             weight, z_image, mirror, shift = self._place_images(images)
             
             # Step 3: Find the images which are far away from all the points.
@@ -1074,8 +1112,8 @@ class DiscreteElement:
             soil: Soil in which the element is placed
         """
         # The ground surface belongs to the upper layer
-        source_lower = soil.is_lower(self.loc[2])
-        images = soil.images(source_lower, point_lower=False)
+        source_layer = soil.layer_of(self.loc[2])
+        images = soil.images(source_layer=source_layer, point_layer='upper')
         weight, z_image, mirror, shift = self._place_images(images)
         
         # Each image has a mirror image at the same distance from the surface.
