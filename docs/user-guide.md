@@ -344,6 +344,19 @@ Use it for metal that is connected over its whole length and stands on the groun
 
 The plotting methods use Matplotlib. Surface-potential calculation methods populate data used by the plotting routines; see the API reference for arguments and defaults.
 
+To change or save a plot, use `show=False`. The method returns the Matplotlib axes:
+
+```python
+from earthing import Network
+
+network = Network(rho=100.0, Ig=400.0)
+network.add_mesh((0.0, 0.0, -0.5), 10.0, 10.0, 3, 3, 0.02)
+
+ax = network.plot_geometry_3d(xlim=(-2, 12), ylim=(-2, 12), zlim=(-3, 1), show=False)
+ax.set_title('10 m grid')
+ax.figure.savefig('grid.png')
+```
+
 ## 6. Choosing a calculation method
 
 - Use the standalone resistance and safety-limit functions for quick calculations based on their stated equations.

@@ -380,10 +380,10 @@ If the currents have a phase angle (complex numbers), the potentials are complex
 
 | Method | Purpose |
 | --- | --- |
-| `plot_surface_potential(xlim=(-20,20), ylim=(-20,20), plot_type='fill', levels=10, grid_spacing=1, plot_data=None, title='Surface potential distribution')` | Plots surface potential data, either stored on the object or supplied through `plot_data`. |
-| `plot_geometry_3d(xlim=(-20,20), ylim=(-20,20), zlim=(-5,5), ground=True, ground_pot=False, current_distribution=False, normal=False, normal_scale=0.5, title='Problem geometry')` | Displays 3D electrode geometry and optional ground-potential, current-distribution, or element-normal information. |
+| `plot_surface_potential(xlim=(-20,20), ylim=(-20,20), plot_type='fill', levels=10, grid_spacing=1, plot_data=None, title='Surface potential distribution', show=True)` | Plots surface potential data, either stored on the object or supplied through `plot_data`. |
+| `plot_geometry_3d(xlim=(-20,20), ylim=(-20,20), zlim=(-5,5), ground=True, ground_pot=False, current_distribution=False, normal=False, normal_scale=0.5, title='Problem geometry', show=True)` | Displays 3D electrode geometry and optional ground-potential, current-distribution, or element-normal information. |
 
-Plotting methods display Matplotlib figures; they are not intended to return numerical design results.
+Plotting methods display a Matplotlib figure and return its axes. With `show=False` the figure is only drawn, so that it can be changed or saved first.
 
 ## Implementation classes
 

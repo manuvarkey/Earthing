@@ -22,6 +22,7 @@
 
 from math import sin, cos, tan, atan, asin, log, sqrt, pi, inf, ceil
 import warnings
+from itertools import cycle
 
 import numpy as np
 from numpy.linalg import norm, solve
@@ -1386,6 +1387,12 @@ class NetworkElement:
         """
         return max(1, int(round(length/size, 9)))
         
+    def outline(self):
+        """ Points which are joined by lines to draw the electrode
+            Returns: Array with one row (x, y, z) for each point
+        """
+        pass
+        
     def discretise(self):
         self.elements = []
         
@@ -1415,6 +1422,14 @@ class NetworkElementPlate(NetworkElement):
         self.h_cap = np.array(h_cap) / norm(h_cap)
         self.w_cap = np.cross(self.h_cap, self.n_cap)
         self.extent = min(w, h)
+        
+    def outline(self):
+        # The four corners, and the first one again to close the outline
+        width = self.w_cap*self.w
+        height = self.h_cap*self.h
+        corner = self.loc - width/2 - height/2
+        return np.array([corner, corner + width, corner + width + height,
+                         corner + height, corner])
         
     def discretise(self, size, lines=False):
         # Plates are always divided into circular plates, also if lines is True
@@ -1450,6 +1465,9 @@ class NetworkElementConductor(NetworkElement):
         NetworkElement.__init__(self, loc, rho)
         self.loc_end = np.array(loc_end)
         self.extent = norm(self.loc_end - self.loc)
+        
+    def outline(self):
+        return np.array([self.loc, self.loc_end])
         
     def set_backfill(self, rho, radius):
         """ Surround the strip or rod with a round backfill
@@ -2617,7 +2635,8 @@ class Network:
     def plot_surface_potential(self, xlim=(-20, 20), ylim=(-20, 20), 
                                plot_type='fill', levels=10, grid_spacing=1, 
                                plot_data=None, 
-                               title='Surface potential distribution'):
+                               title='Surface potential distribution',
+                               show=True):
         """ Plot surface potential evaluated using solve_surface_potential(...) 
             or solve_surface_potential_fast(...)
         
@@ -2628,6 +2647,9 @@ class Network:
             grid_spacing: Spacing of plot grid
             plot_data: (xx, yy, v) -> use custom plot data
             title: Display title
+            show: True: Display the plot now. False: Only draw it, so that it 
+                  can be changed or saved first
+            Returns: Matplotlib axes of the plot
         """
         
         if plot_data is None:
@@ -2659,38 +2681,23 @@ class Network:
             ax.clabel(contour_plot, inline=True)
 
         
-        # Plot problem geometry as lines
-        styler = plot_cycler()
-        for subnet, style in zip(self.elements, styler):
-            for element in subnet:
-                if isinstance(element, NetworkElementConductor):
-                    start = element.loc
-                    end = element.loc_end
-                    X = [start[0], end[0]]
-                    Y = [start[1], end[1]]
-                    ax.plot(X, Y, **style, linewidth=eplot_linewidth)  # plot line
-                if isinstance(element, NetworkElementPlate):
-                    c1 = element.loc - element.w_cap*element.w/2 \
-                         - element.h_cap*element.h/2
-                    c2 = c1 + element.w_cap * element.w
-                    c3 = c2 + element.h_cap * element.h
-                    c4 = c3 - element.w_cap * element.w
-                    X = [c1[0], c2[0], c3[0], c4[0], c1[0]]
-                    Y = [c1[1], c2[1], c3[1], c4[1], c1[1]]
-                    ax.plot(X, Y, **style, linewidth=eplot_linewidth)  # plot line
+        self._draw_electrodes(ax)
         
         ax.set_xticks(np.arange(*xlim, grid_spacing))
         ax.set_yticks(np.arange(*ylim, grid_spacing))
         ax.grid()
         ax.set(xlim=xlim, ylim=ylim, xlabel='X', ylabel='Y')
-        plt.title(title)
-        plt.show()
+        ax.set_aspect('equal')  # 1 m is equally long along x and y
+        ax.set_title(title)
+        if show:
+            plt.show()
+        return ax
     
     def plot_geometry_3d(self, xlim=(-20, 20), ylim=(-20, 20), zlim=(-5, 5), 
                          ground=True, ground_pot=False, 
                          current_distribution=False, 
                          normal=False, normal_scale=0.5, 
-                         title='Problem geometry'):
+                         title='Problem geometry', show=True):
         """ Display problem geometry and solutions in 3D
            
             xlim: x limits for plot
@@ -2702,6 +2709,9 @@ class Network:
             normal: Show discrete element normal vectors
             normal_scale: Discrete element normal vector scale
             title: Display title
+            show: True: Display the plot now. False: Only draw it, so that it 
+                  can be changed or saved first
+            Returns: Matplotlib axes of the plot
         """
         
         if ((ground_pot is True) or (current_distribution is True) \
@@ -2744,12 +2754,6 @@ class Network:
                     W.append(w*normal_scale)
             ax.quiver(X, Y, Z, U, V, W)  # quiver
         
-        # Set plot general properties    
-        ax.set(xlim=xlim, ylim=ylim, zlim=zlim,
-               xlabel='X', ylabel='Y', zlabel='Z')
-        plt.title(title)
-        plt.show()
-        
         if current_distribution:
             # Plot problem geometry with current as weight
             X = []
@@ -2764,26 +2768,28 @@ class Network:
             cbar = plt.colorbar(scat_plot, pad=0.1)
             # cbar.set_label('Amps', loc='bottom')
         else:
-            # Plot problem geometry as lines
-            styler = plot_cycler()
-            for subnet, style in zip(self.elements, styler):
-                for element in subnet:
-                    if isinstance(element, NetworkElementConductor):
-                        start = element.loc
-                        end = element.loc_end
-                        X = [start[0], end[0]]
-                        Y = [start[1], end[1]]
-                        Z = [start[2], end[2]]
-                        ax.plot(X, Y, Z, **style, linewidth=eplot_linewidth)  # plot line
-                    if isinstance(element, NetworkElementPlate):
-                        c1 = element.loc - element.w_cap*element.w/2 \
-                             - element.h_cap*element.h/2
-                        c2 = c1 + element.w_cap * element.w
-                        c3 = c2 + element.h_cap * element.h
-                        c4 = c3 - element.w_cap * element.w
-                        X = [c1[0], c2[0], c3[0], c4[0], c1[0]]
-                        Y = [c1[1], c2[1], c3[1], c4[1], c1[1]]
-                        Z = [c1[2], c2[2], c3[2], c4[2], c1[2]]
-                        ax.plot(X, Y, Z, **style, linewidth=eplot_linewidth)  # plot line
+            self._draw_electrodes(ax, in_3d=True)
+            
+        # Set plot general properties    
+        ax.set(xlim=xlim, ylim=ylim, zlim=zlim,
+               xlabel='X', ylabel='Y', zlabel='Z')
+        ax.set_title(title)
+        if show:
+            plt.show()
+        return ax
         
+    def _draw_electrodes(self, ax, in_3d=False):
+        """ Draw the electrodes as lines, each subnet in its own colour
         
+            ax: Matplotlib axes
+            in_3d: True: The axes are 3D. False: The electrodes are seen from 
+                   above
+        """
+        # The colours are repeated if there are more subnets than colours
+        for subnet, style in zip(self.elements, cycle(plot_cycler())):
+            for element in subnet:
+                X, Y, Z = element.outline().T
+                if in_3d:
+                    ax.plot(X, Y, Z, **style, linewidth=eplot_linewidth)
+                else:
+                    ax.plot(X, Y, **style, linewidth=eplot_linewidth)

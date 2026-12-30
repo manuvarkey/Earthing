@@ -51,6 +51,29 @@ def test_plots_still_work():
     network.mesh_voltage(library.rectangle((0, 0), 5, 5), mesh_no=4, plot=True)
 
 
+def test_plots_contain_all_electrodes_when_shown(monkeypatch):
+    import matplotlib.pyplot as plt
+    shown = []
+    monkeypatch.setattr(plt, 'show', lambda: shown.append(len(plt.gca().lines)))
+    # Six subnets: more than the number of colours
+    network = library.Network(100, 1)
+    for x in (0, 3, 6, 9, 12):
+        network.add_rod([x, 0, -.5], .008, 2)
+        network.add_subnet(1)
+    network.add_plate([15, 0, -1.5], 1, 2, n_cap=[0, 1, 0])
+    network.generate_model()
+    network.solve_model()
+    network.solve_surface_potential_fast((5, 5))
+    network.plot_geometry_3d()
+    network.plot_surface_potential()
+    assert shown == [6, 6]
+    # The last outline is the plate: 1 m wide and 2 m high, and closed
+    x, y, z = network.plot_geometry_3d(show=False).lines[-1].get_data_3d()
+    assert len(shown) == 2
+    assert (np.ptp(x), np.ptp(y), np.ptp(z)) == pytest.approx((1, 0, 2))
+    assert (x[0], z[0]) == (x[-1], z[-1])
+
+
 @pytest.mark.parametrize('method', ['generate_model', 'generate_model_fast'])
 def test_rows_are_the_potential_at_an_element(method):
     """Each row times the currents is the potential at that element, which is
