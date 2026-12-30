@@ -2,7 +2,7 @@
 
 This folder checks the `earthing` package against worked examples, tables and formulas from published earthing standards.
 
-**Current status:** 316 cases, 288 pass, 0 fail, 28 informational. See [report.md](report.md) for every case.
+**Current status:** 319 cases, 291 pass, 0 fail, 28 informational. See [report.md](report.md) for every case.
 
 ## Quick start
 

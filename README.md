@@ -16,8 +16,8 @@ A python library for design of earthing networks in electrical substations.
 * Permissible touch and step voltage: IEEE 80 (50 kg and 70 kg) and ENA TS 41-24 Tables 1 and 2. Permissible touch voltage of IS 3043:2026 / IS/IEC 61936-1.
 * Surface, touch and step potential formulae of ENA EREC S34 (P1-P7).
 * Electrode current density limits: ENA S34 C2 (default), IS 3043 and IEEE 142, and the current density of each electrode to compare with them.
-* Numerical earth network calculations using boundary discretisation method, validated against the EPRI results of IEEE 80 Annex B Examples 1-4 and the CDEGS results of IEEE 80-2013 Annex H Grids 1 and 2.
-* Soil with two layers, also from measurements with four pins (Wenner method).
+* Numerical earth network calculations using boundary discretisation method, validated against the EPRI results of IEEE 80 Annex B Examples 1-4 and the CDEGS results of IEEE 80-2013 Annex H Grids 1 to 3.
+* Soil with two layers, also from measurements with four pins (Wenner method). Quick formulas for a rod and a grid in two layers.
 * Electrodes in bentonite, conductive compound or concrete.
 * Several separate earth networks in one model, with the resistance of each and the effect of one on another.
 * Change the currents without solving the model again. Currents can have a phase angle.
@@ -28,6 +28,8 @@ A python library for design of earthing networks in electrical substations.
 * 3D plotting of current density distribution for the earth network.
 * 2D/3D plotting of surface potential distribution.
 * Plotting and evaluation of mesh and step potentials.
+* Surface potential, touch and step voltage along a line.
+* Plot of soil measurements with the curve of the soil found.
 
 ![Problem geometry](https://github.com/manuvarkey/Earthing/raw/main/images/Figure_1.png)
 ![Problem geometry solved](https://github.com/manuvarkey/Earthing/raw/main/images/Figure_2.png)
@@ -104,7 +106,7 @@ Two cases now give an error instead of a wrong result:
 
 ## Validation
 
-`validation/` checks the package against worked examples and tables of IEEE Std 80-2000 and 80-2013, ENA EREC S34, ENA TS 41-24, IS 3043:2018 and 2026, IEEE Std 142 and a paper on two soil layers (316 cases). Run:
+`validation/` checks the package against worked examples and tables of IEEE Std 80-2000 and 80-2013, ENA EREC S34, ENA TS 41-24, IS 3043:2018 and 2026, IEEE Std 142 and a paper on two soil layers (319 cases). Run:
 
 ```bash
 python3 validation/run_validation.py

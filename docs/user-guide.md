@@ -388,6 +388,7 @@ The repository includes Jupyter notebooks that demonstrate formula-based substat
 
 - [Earth design using formula](../Earth%20design%20using%20formula.ipynb)
 - [Earth design simulation](../Earth%20design%20simulation.ipynb)
+- [Earth design in two-layer soil](../Earth%20design%20in%20two-layer%20soil.ipynb)
 - [Notebook and benchmark tests](../tests/)
 
 The notebooks are useful examples, but review their assumptions and input data before reusing them.

@@ -1534,6 +1534,8 @@ def _numerical_cases() -> List[Case]:
              lambda s=soil: _centre_touch(_annex_h_network(*s), ((0, 0),), size=14), t1_ref, "V", 0.02),
             ("T3", "highest touch voltage in corner mesh",
              lambda s=soil: _annex_h_worst_touch(*s), t3_ref, "V", 0.02),
+            ("T1-line", "touch voltage at centre of corner mesh, from voltages_along_line()",
+             lambda s=soil: _annex_h_network(*s).voltages_along_line((0, 7), (7, 7))["touch"][-1], t1_ref, "V", 0.02),
             ("S1", "step voltage at corner",
              lambda s=soil: _bisector_step(_annex_h_network(*s), first_corner), s1_ref, "V", 0.05),
         ):
