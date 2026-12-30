@@ -315,9 +315,11 @@ After `generate_model()` and `solve_model()`:
 - `solve_surface_potential(...)` calculates surface potentials on a regular grid.
 - `solve_surface_potential_fast(...)` is a faster version which treats each element as a point.
 - `surface_potential_map(x, y)`, `touch_voltage_map(x, y)` and `step_voltage_map(x, y)` return the values on a grid of points, for use in other programs.
+- `voltages_along_line(start, end)` returns the surface potential, touch and step voltage along a straight line.
 - `mesh_voltage(polygon_points, ...)` evaluates mesh voltage in a polygon.
 - `step_voltage(polygon_points, ...)` evaluates step voltage in a polygon.
 - `plot_surface_potential(...)` plots previously calculated surface-potential data.
+- `plot_voltages_along_line(start, end)` plots the voltages along a straight line.
 - `plot_geometry_3d(...)` displays the electrode geometry and optional solution information.
 
 ### Metal without an earth connection
@@ -357,6 +359,19 @@ ax = network.plot_geometry_3d(xlim=(-2, 12), ylim=(-2, 12), zlim=(-3, 1), show=F
 ax.set_title('10 m grid')
 ax.figure.savefig('grid.png')
 ```
+
+This plots the voltages along a line through the middle of the outer meshes, and adds a limit to compare with:
+
+```python
+network.generate_model()
+network.solve_model()
+
+ax = network.plot_voltages_along_line(start=(-3, 2.5), end=(13, 2.5), show=False)
+ax.axhline(300, color='grey', linestyle='--')   # Permissible touch voltage, V
+ax.figure.savefig('line.png')
+```
+
+The touch voltage applies only where a person at that point can reach metal connected to the network. Far from the grid it is high, but there is nothing to touch.
 
 ## 6. Choosing a calculation method
 

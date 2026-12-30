@@ -2480,6 +2480,51 @@ class Network:
         V_step = self._get_step_voltages(V, 1/spacing, step_size)
         return V_step[n:-n, n:-n]
         
+    def voltages_along_line(self, start, end, subnet=0, step_size=1, 
+                            spacing=0.1, progress=None):
+        """ Find the voltages at points along a straight line on the ground
+        
+            start, end: Ends of the line, (x, y) in m
+            subnet: Number of the subnet for the touch voltage. It applies where
+                    a person at the point can touch metal of this subnet.
+            step_size: Step size for step voltage calculation (m)
+            spacing: Largest distance between the points (m)
+            progress: Function to report progress, see generate_model()
+            Returns: Dictionary of arrays, with one value for each point
+                distance: Distance from the start of the line (m)
+                x, y: Coordinates (m)
+                potential: Potential of the ground surface (V)
+                touch: Voltage between the subnet and the ground surface (V)
+                step: Highest voltage to a point one step away, in any 
+                      direction and not only along the line (V)
+        """
+        start = np.array(start, dtype=float)
+        end = np.array(end, dtype=float)
+        length = norm(end - start)
+        if length == 0:
+            raise ValueError('The ends of the line must be different')
+            
+        # Step 1: Place points at equal distances, with one at each end
+        n = int(np.ceil(round(length/spacing, 9))) + 1
+        distance = np.linspace(0, length, n)
+        x, y = start[:, np.newaxis] + np.outer((end - start)/length, distance)
+        
+        # Step 2: Around each point, add the points which are one step away in 
+        # 16 directions. Row 0 has the points of the line, and each of the other
+        # rows has the points in one direction.
+        angles = 2*pi*np.arange(16)/16
+        x_shift = np.append(0, step_size*np.cos(angles))
+        y_shift = np.append(0, step_size*np.sin(angles))
+        X = x + x_shift[:, np.newaxis]
+        Y = y + y_shift[:, np.newaxis]
+        
+        # Step 3: Calculate all the potentials together, and compare them
+        V = self.surface_potential_points(X, Y, progress)
+        potential = V[0]
+        return {'distance': distance, 'x': x, 'y': y, 'potential': potential,
+                'touch': np.abs(self.V[subnet] - potential),
+                'step': np.max(np.abs(V[1:] - potential), axis=0)}
+        
     def _get_step_voltages(self, V, mesh_no, step_size):
         """ Find the highest voltage between each grid point and the points one
             step away from it
@@ -2693,6 +2738,38 @@ class Network:
             plt.show()
         return ax
     
+    def plot_voltages_along_line(self, start, end, subnet=0, step_size=1, 
+                                 spacing=0.1, title='Voltages along line',
+                                 show=True):
+        """ Plot surface potential, touch and step voltage along a line
+        
+            start, end, subnet, step_size, spacing: see voltages_along_line()
+            title: Display title
+            show: True: Display the plot now. False: Only draw it, so that it 
+                  can be changed or saved first
+            Returns: Matplotlib axes of the plot
+        """
+        line = self.voltages_along_line(start, end, subnet=subnet, 
+                                        step_size=step_size, spacing=spacing)
+        
+        import matplotlib.pyplot as plt
+        ax = plt.figure().add_subplot()
+        # These colours can also be told apart by colour-blind persons
+        ax.plot(line['distance'], _plot_values(line['potential']), 
+                color='#257de0', linewidth=2, label='Surface potential')
+        ax.plot(line['distance'], line['touch'], 
+                color='#f47230', linewidth=2, label='Touch voltage')
+        ax.plot(line['distance'], line['step'], 
+                color='#00b894', linewidth=2, 
+                label='Step voltage, %g m' % step_size)
+        ax.set(xlabel='Distance from start of line (m)', ylabel='Voltage (V)')
+        ax.set_title(title)
+        ax.grid(alpha=0.3)
+        ax.legend()
+        if show:
+            plt.show()
+        return ax
+        
     def plot_geometry_3d(self, xlim=(-20, 20), ylim=(-20, 20), zlim=(-5, 5), 
                          ground=True, ground_pot=False, 
                          current_distribution=False, 

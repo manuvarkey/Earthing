@@ -86,6 +86,33 @@ def test_plot_shows_where_the_soil_layers_meet():
     assert surfaces(two_layers, zlim=(-1, 1)) == 1  # Below the plot
 
 
+def test_voltages_along_line():
+    network = _solved(lambda n: n.add_mesh([0, 0, -.5], 10, 10, 3, 3, .05), .5)
+    line = network.voltages_along_line((-2, 2), (4, 10), spacing=.25)
+    assert line['distance'][[0, -1]] == pytest.approx([0, 10])
+    assert np.diff(line['distance']) == pytest.approx(.25)
+    assert (line['x'][-1], line['y'][-1]) == pytest.approx((4, 10))
+    # Compare one point with the single calculations
+    x, y = line['x'][12], line['y'][12]
+    potential = network.surface_potential_points([x], [y])[0]
+    assert line['potential'][12] == pytest.approx(potential)
+    assert line['touch'][12] == pytest.approx(network.V[0] - potential)
+    # Another calculation of the step voltage: 360 directions
+    angles = np.radians(np.arange(360))
+    around = network.surface_potential_points(x + np.cos(angles), y + np.sin(angles))
+    exact = np.max(np.abs(around - potential))
+    assert .97*exact < line['step'][12] <= exact*(1 + 1e-9)
+    # Currents with a phase angle give the same voltages
+    network.set_currents([1j*network.Ig[0]])
+    turned = network.voltages_along_line((-2, 2), (4, 10), spacing=.25)
+    assert turned['touch'] == pytest.approx(line['touch'])
+    assert turned['step'] == pytest.approx(line['step'])
+    ax = network.plot_voltages_along_line((-2, 2), (4, 10), spacing=.25, show=False)
+    assert ax.lines[0].get_ydata() == pytest.approx(line['potential'])
+    with pytest.raises(ValueError):
+        network.voltages_along_line((1, 1), (1, 1))
+
+
 @pytest.mark.parametrize('method', ['generate_model', 'generate_model_fast'])
 def test_rows_are_the_potential_at_an_element(method):
     """Each row times the currents is the potential at that element, which is

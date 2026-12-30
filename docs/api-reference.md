@@ -369,6 +369,7 @@ The geometry methods add elements to the current subnet. Call `add_subnet()` bef
 | `isolated_metal_voltage(points, spacing=0.1)` | corner points (x, y) of the metal, m, with the first one repeated if it is closed; distance between calculation points, m | Estimates the voltage of metal that is not connected to an electrode, as the average surface potential along it. |
 | `isolated_touch_voltage(points, reach=1, spacing=0.1, stand_inside=True)` | corner points as above; distance at which a person can stand, m; distance between calculation points, m; `False` if nobody can stand inside the corner points | Estimates the highest touch voltage at such metal. Returns the location and the voltage. |
 | `step_voltage_map(x, y, step_size=1.0, progress=None)` | grid as above, with equal spacing of not more than half a step; step size, m | Returns the highest voltage between each point and the points one step away, in 16 directions. |
+| `voltages_along_line(start, end, subnet=0, step_size=1, spacing=0.1, progress=None)` | ends of the line (x, y), m; number of the subnet for the touch voltage; step size, m; largest distance between points, m | Returns the voltages along a straight line on the ground. The result is a dictionary with the items `distance`, `x`, `y`, `potential`, `touch` and `step`. |
 | `mesh_voltage(polygon_points, mesh_no=10, plot=False, plot_type='fill', levels=10, grid_spacing=1, subnet=0)` | polygon vertices; sampling density; plot controls; subnet index | Evaluates the highest mesh voltage within the polygon. |
 | `step_voltage(polygon_points, mesh_no=14, step_size=1, plot=False, plot_type='fill', levels=10, grid_spacing=1)` | polygon vertices; sampling density; step size; plot controls | Evaluates step voltage within the polygon. |
 
@@ -381,6 +382,7 @@ If the currents have a phase angle (complex numbers), the potentials are complex
 | Method | Purpose |
 | --- | --- |
 | `plot_surface_potential(xlim=(-20,20), ylim=(-20,20), plot_type='fill', levels=10, grid_spacing=1, plot_data=None, title='Surface potential distribution', show=True)` | Plots surface potential data, either stored on the object or supplied through `plot_data`. |
+| `plot_voltages_along_line(start, end, subnet=0, step_size=1, spacing=0.1, title='Voltages along line', show=True)` | Plots the surface potential, touch and step voltage along a line. |
 | `plot_geometry_3d(xlim=(-20,20), ylim=(-20,20), zlim=(-5,5), ground=True, ground_pot=False, current_distribution=False, normal=False, normal_scale=0.5, title='Problem geometry', layer=True, show=True)` | Displays 3D electrode geometry and optional ground-potential, soil-layer, current-distribution, or element-normal information. |
 
 Plotting methods display a Matplotlib figure and return its axes. With `show=False` the figure is only drawn, so that it can be changed or saved first.
