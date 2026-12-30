@@ -1,7 +1,7 @@
 # Earthing
 
 [![PyPI](https://img.shields.io/pypi/v/earthing)](https://pypi.org/project/earthing/)
-[![Release](https://img.shields.io/github/release/manuvarkey/GElectrical.svg)](https://github.com/manuvarkey/GElectrical/releases/latest)
+[![Release](https://img.shields.io/github/release/manuvarkey/Earthing.svg)](https://github.com/manuvarkey/Earthing/releases/latest)
 [![License](https://img.shields.io/github/license/manuvarkey/Earthing)](https://github.com/manuvarkey/Earthing/blob/main/LICENSE)
 
 A python library for design of earthing networks in electrical substations. 
@@ -31,24 +31,32 @@ A python library for design of earthing networks in electrical substations.
 * Surface potential, touch and step voltage along a line.
 * Plot of soil measurements with the curve of the soil found.
 
-![Problem geometry](https://github.com/manuvarkey/Earthing/raw/main/images/Figure_1.png)
-![Problem geometry solved](https://github.com/manuvarkey/Earthing/raw/main/images/Figure_2.png)
-![Surface potential distribuion](https://github.com/manuvarkey/Earthing/raw/main/images/Figure_3.png)
-![Mesh voltage profile](https://github.com/manuvarkey/Earthing/raw/main/images/Figure_4.png)
-![Step voltage profile](https://github.com/manuvarkey/Earthing/raw/main/images/Figure_5.png)
+## Screenshots
 
+| | |
+| :---: | :---: |
+| ![Problem geometry](https://github.com/manuvarkey/Earthing/raw/main/images/Figure_1.png)<br>1. Electrodes of a 30 m x 20 m grid with 10 rods | ![Problem geometry solved](https://github.com/manuvarkey/Earthing/raw/main/images/Figure_2.png)<br>2. Current of each element (left scale, A) and surface potential (right scale, V) |
+| ![Surface potential distribution](https://github.com/manuvarkey/Earthing/raw/main/images/Figure_3.png)<br>3. Surface potential (V) | ![Mesh voltage profile](https://github.com/manuvarkey/Earthing/raw/main/images/Figure_4.png)<br>4. Mesh voltage (V) |
+| ![Step voltage profile](https://github.com/manuvarkey/Earthing/raw/main/images/Figure_5.png)<br>5. Step voltage (V) | ![Voltages along a line](https://github.com/manuvarkey/Earthing/raw/main/images/Figure_6.png)<br>6. Voltages along a line across the grid |
+| ![Soil measurements](https://github.com/manuvarkey/Earthing/raw/main/images/Figure_7.png)<br>7. Two soil layers found from measurements | ![Grid in two soil layers](https://github.com/manuvarkey/Earthing/raw/main/images/Figure_8.png)<br>8. Grid with rods in two soil layers |
+
+Figures 1 to 6 are for case study 1 of ENA EREC S34. `images/make_figures.py` makes all of them.
 
 ## Documentation
 
-- [User guide](docs/user-guide.md): installation, units, workflows, and examples.
-- [API reference](docs/api-reference.md): exported functions, parameters, return values, and `Network` methods.
-- [Validation](validation/README.md): checks against IEEE Std 80-2000 and 80-2013, ENA EREC S34, ENA TS 41-24, IS 3043:2018 and 2026, and IEEE Std 142 worked examples and tables, with the latest [report](validation/report.md).
+- [User guide](https://github.com/manuvarkey/Earthing/blob/main/docs/user-guide.md): installation, units, workflows, and examples.
+- [API reference](https://github.com/manuvarkey/Earthing/blob/main/docs/api-reference.md): exported functions, parameters, return values, and `Network` methods.
+- [Validation](https://github.com/manuvarkey/Earthing/blob/main/validation/README.md): checks against IEEE Std 80-2000 and 80-2013, ENA EREC S34, ENA TS 41-24, IS 3043:2018 and 2026, and IEEE Std 142 worked examples and tables, with the latest [report](https://github.com/manuvarkey/Earthing/blob/main/validation/report.md).
+- Example notebooks:
+  - [Earth design using formula](https://github.com/manuvarkey/Earthing/blob/main/Earth%20design%20using%20formula.ipynb): fault current, resistance, and touch and step voltages of three substations.
+  - [Earth design simulation](https://github.com/manuvarkey/Earthing/blob/main/Earth%20design%20simulation.ipynb): calculation of a grid and a separate fence earth.
+  - [Earth design in two-layer soil](https://github.com/manuvarkey/Earthing/blob/main/Earth%20design%20in%20two-layer%20soil.ipynb): from soil measurements to the voltages of the grid.
 
 ## Usage
 
 Package is available on PyPI for installation ([https://pypi.org/project/earthing](https://pypi.org/project/earthing/)). Use `python3 -m pip install earthing` to install.
 
-Program source includes detailed usage instructions for various functions and classes. Alternately project page has ipython notebooks covering typical use cases.
+Design with formulas:
 
 ```python
 from earthing import resistance_grid_with_rods, e_mesh_step_grid, e_touch_70
@@ -59,18 +67,24 @@ Em, Es = e_mesh_step_grid(400, 70, 70, 7.5, 11, 11, 20, 0.01, 0.5, 1908)
 print(R, Em, Es, e_touch_70(400, 2500, 0.102, 0.5))
 ```
 
-### Changes in defaults
+Calculation of an earth network in soil with two layers:
 
-Recent versions changed some default formulae. Pass `method=` to keep the earlier behaviour:
+```python
+from earthing import Network, rectangle
 
-| Function | New default | Earlier formula |
-| --- | --- | --- |
-| `resistance_grid_with_rods` | `'IEEE80'` (Schwarz) | `method='S34'` |
-| `resistance_plate` | `'IEEE142'` (Dwight) | `method='S34'` |
-| `resistance_strip` | `'IEEE142'` (Dwight) | IS 3043:1987 (removed); `method='S34'` for ENA S34 R7 / IS 3043:2018 |
-| `max_current_density` | `'S34'` (Formula C2) | `method='IS3043'` |
+# 100 ohm-m down to 3 m, 450 ohm-m below. 500 A flows to earth.
+network = Network(rho=100, Ig=500, rho_lower=450, layer_depth=3)
+network.add_mesh([0, 0, -0.5], Lx=20, Ly=20, Nx=5, Ny=5, w=0.025)
+for x, y in ((0, 0), (20, 0), (0, 20), (20, 20)):
+    network.add_rod([x, y, -0.5], radius=0.008, length=6)
+network.generate_model()
+network.solve_model()
 
-`Descrete*` classes and `descretise()` are renamed `Discrete*` and `discretise()`; the old names still work with a `DeprecationWarning`.
+print('Resistance (ohm):', network.get_resistance())
+print('Mesh voltage (location, V):', network.mesh_voltage(rectangle((0, 0), 20, 20)))
+print('Step voltage (location, V):', network.step_voltage(rectangle((-1, -1), 22, 22)))
+network.plot_voltages_along_line(start=(-5, 2.5), end=(25, 2.5))
+```
 
 ### Changes in 3.0
 
@@ -104,6 +118,19 @@ Two cases now give an error instead of a wrong result:
 - `ElectrodesTouchError`: strips or rods of two subnets touch each other.
 - `ValueError`: the solution is not physically possible, for example a negative resistance.
 
+### Changes in 2.0
+
+Some default formulae changed. Pass `method=` to keep the earlier behaviour:
+
+| Function | New default | Earlier formula |
+| --- | --- | --- |
+| `resistance_grid_with_rods` | `'IEEE80'` (Schwarz) | `method='S34'` |
+| `resistance_plate` | `'IEEE142'` (Dwight) | `method='S34'` |
+| `resistance_strip` | `'IEEE142'` (Dwight) | IS 3043:1987 (removed); `method='S34'` for ENA S34 R7 / IS 3043:2018 |
+| `max_current_density` | `'S34'` (Formula C2) | `method='IS3043'` |
+
+`Descrete*` classes and `descretise()` are renamed `Discrete*` and `discretise()`; the old names still work with a `DeprecationWarning`.
+
 ## Validation
 
 `validation/` checks the package against worked examples and tables of IEEE Std 80-2000 and 80-2013, ENA EREC S34, ENA TS 41-24, IS 3043:2018 and 2026, IEEE Std 142 and a paper on two soil layers (319 cases). Run:
@@ -112,7 +139,7 @@ Two cases now give an error instead of a wrong result:
 python3 validation/run_validation.py
 ```
 
-See [validation/README.md](validation/README.md) for coverage, tolerances, solver step-size guidance and the issues found in the standards.
+See [validation/README.md](https://github.com/manuvarkey/Earthing/blob/main/validation/README.md) for coverage, tolerances, solver step-size guidance and the issues found in the standards.
 
 
 ## Dependencies:

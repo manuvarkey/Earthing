@@ -236,6 +236,8 @@ network = Network(rho=soil.rho, Ig=500.0, rho_lower=soil.rho_lower,
                   layer_depth=soil.layer_depth)
 ```
 
+![Measurements and the curve of the soil found](../images/Figure_7.png)
+
 - Always make the comparison. In the plot, the points must be close to the curve. If a value differs a lot, the measurement may be wrong, or the soil may have more than two layers.
 - Keep the pins short: the spacing should be at least 10 times their depth. In a simulation with pins of 0.3 m, a spacing of 0.5 m gave a value 15 % too low.
 - Use some spacings that are smaller than the depth of the upper layer, and some that are several times larger. Otherwise the result is not reliable.
@@ -361,6 +363,22 @@ ax.set_title('10 m grid')
 ax.figure.savefig('grid.png')
 ```
 
+For soil with two layers, the plot also shows the bottom of the upper layer. Use `layer=False` to leave it out:
+
+![Grid with rods in two soil layers](../images/Figure_8.png)
+
+After the model is solved, `ground_pot=True` shows the surface potential (right scale, V) and `current_distribution=True` the current of each element (left scale, A). Call `solve_surface_potential_fast()` first:
+
+![Current of the elements and surface potential](../images/Figure_2.png)
+
+`plot_surface_potential()` gives a plan, and so do `mesh_voltage()` and `step_voltage()` with `plot=True`:
+
+![Surface potential](../images/Figure_3.png)
+
+![Mesh voltage](../images/Figure_4.png)
+
+![Step voltage](../images/Figure_5.png)
+
 This plots the voltages along a line through the middle of the outer meshes, and adds a limit to compare with:
 
 ```python
@@ -371,6 +389,10 @@ ax = network.plot_voltages_along_line(start=(-3, 2.5), end=(13, 2.5), show=False
 ax.axhline(300, color='grey', linestyle='--')   # Permissible touch voltage, V
 ax.figure.savefig('line.png')
 ```
+
+This is such a plot for a larger grid, 30 m x 20 m with rods. The line crosses four conductors, at 10, 20, 30 and 40 m:
+
+![Voltages along a line](../images/Figure_6.png)
 
 The touch voltage applies only where a person at that point can reach metal connected to the network. Far from the grid it is high, but there is nothing to touch.
 
@@ -386,9 +408,9 @@ The touch voltage applies only where a person at that point can reach metal conn
 
 The repository includes Jupyter notebooks that demonstrate formula-based substation calculations and numerical earth-network simulations. Open them from the repository:
 
-- [Earth design using formula](../Earth%20design%20using%20formula.ipynb)
-- [Earth design simulation](../Earth%20design%20simulation.ipynb)
-- [Earth design in two-layer soil](../Earth%20design%20in%20two-layer%20soil.ipynb)
+- [Earth design using formula](../Earth%20design%20using%20formula.ipynb): fault current, resistance, and touch and step voltages of three substations.
+- [Earth design simulation](../Earth%20design%20simulation.ipynb): calculation of a grid and a separate fence earth.
+- [Earth design in two-layer soil](../Earth%20design%20in%20two-layer%20soil.ipynb): from soil measurements to the voltages of the grid.
 - [Notebook and benchmark tests](../tests/)
 
 The notebooks are useful examples, but review their assumptions and input data before reusing them.
