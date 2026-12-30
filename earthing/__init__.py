@@ -1095,7 +1095,7 @@ class Soil:
                xlabel='Distance between pins (m)', 
                ylabel='Apparent resistivity (ohm-m)')
         for axis in (ax.xaxis, ax.yaxis):
-            axis.set_major_locator(plt.LogLocator(subs=(1, 2, 5)))
+            axis.set_major_locator(plt.LogLocator(subs=(1, 2, 3, 5)))
             axis.set_major_formatter(plt.FormatStrFormatter('%g'))
             axis.set_minor_formatter(plt.NullFormatter())
         ax.set_title(title)
