@@ -74,6 +74,18 @@ def test_plots_contain_all_electrodes_when_shown(monkeypatch):
     assert (x[0], z[0]) == (x[-1], z[-1])
 
 
+def test_plot_shows_where_the_soil_layers_meet():
+    def surfaces(soil, **options):
+        network = library.Network(100, 1, **soil)
+        network.add_rod([0, 0, -.5], .008, 3)
+        return len(network.plot_geometry_3d(show=False, **options).collections)
+    two_layers = dict(rho_lower=500, layer_depth=2)
+    assert surfaces({}) == 1  # Only the ground
+    assert surfaces(two_layers) == 2
+    assert surfaces(two_layers, layer=False) == 1
+    assert surfaces(two_layers, zlim=(-1, 1)) == 1  # Below the plot
+
+
 @pytest.mark.parametrize('method', ['generate_model', 'generate_model_fast'])
 def test_rows_are_the_potential_at_an_element(method):
     """Each row times the currents is the potential at that element, which is

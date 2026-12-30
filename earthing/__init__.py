@@ -2697,7 +2697,7 @@ class Network:
                          ground=True, ground_pot=False, 
                          current_distribution=False, 
                          normal=False, normal_scale=0.5, 
-                         title='Problem geometry', show=True):
+                         title='Problem geometry', layer=True, show=True):
         """ Display problem geometry and solutions in 3D
            
             xlim: x limits for plot
@@ -2709,6 +2709,8 @@ class Network:
             normal: Show discrete element normal vectors
             normal_scale: Discrete element normal vector scale
             title: Display title
+            layer: Display the place where the two soil layers meet, if there are
+                   two and the depth is within zlim
             show: True: Display the plot now. False: Only draw it, so that it 
                   can be changed or saved first
             Returns: Matplotlib axes of the plot
@@ -2726,6 +2728,12 @@ class Network:
             X, Y = np.meshgrid(np.linspace(*xlim), np.linspace(*ylim))
             Z = X*0
             ax.plot_surface(X, Y, Z, alpha=0.1, color='blue')
+            
+        depth = self.soil.layer_depth
+        if layer and depth is not None and -depth >= zlim[0]:
+            # Plot the bottom of the upper soil layer
+            X, Y = np.meshgrid(np.linspace(*xlim), np.linspace(*ylim))
+            ax.plot_surface(X, Y, X*0 - depth, alpha=0.2, color='brown')
         
         if ground_pot:
             # Plot surface voltage contour
