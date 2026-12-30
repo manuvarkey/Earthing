@@ -765,8 +765,10 @@ class Soil:
         self.rho_lower = rho_lower
         self.layer_depth = layer_depth
         
-    def is_same(self, soil):
-        """ Check if another soil has the same layers """
+    def __eq__(self, soil):
+        """ Two soils are equal if they have the same layers """
+        if not isinstance(soil, Soil):
+            return NotImplemented
         return (self.rho, self.rho_lower, self.layer_depth) \
                == (soil.rho, soil.rho_lower, soil.layer_depth)
         
@@ -1551,7 +1553,7 @@ class Network:
     # Model formulation functions
         
     def __add__(self, obj):
-        if not self.soil.is_same(obj.soil):
+        if self.soil != obj.soil:
             raise ValueError('Both networks must have the same soil')
         retobj = Network(self.rho, 0, self.soil.rho_lower, self.soil.layer_depth)
         retobj.Ig = self.Ig + obj.Ig

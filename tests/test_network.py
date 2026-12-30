@@ -665,6 +665,8 @@ def test_two_layers_errors():
         layered_network(100, 500, 2) + layered_network(100, 500, 3)
     joined = layered_network(100, 500, 2) + layered_network(100, 500, 2)
     assert (joined.soil.rho_lower, joined.soil.layer_depth) == (500, 2)
+    assert library.Soil(100, 500, 2) == library.Soil(100, 500, 2) != library.Soil(100)
+    assert library.Soil(100) != 100
     network = library.Network(100, 1, 500, 1.5)
     network.add_plate([0, 0, -1.5], 1, 1)
     with pytest.raises(ValueError):
