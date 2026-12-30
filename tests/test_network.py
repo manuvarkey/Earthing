@@ -94,6 +94,26 @@ def test_plot_shows_where_the_soil_layers_meet():
     assert surfaces(two_layers, zlim=(-1, 1)) == 1  # Below the plot
 
 
+def test_rod_formula_for_two_layers():
+    rod = library.resistance_pipe_two_layer
+    # Completely in one of the layers: the same as in uniform soil
+    assert rod(100, 500, 4, 3, .016, h=.5) == library.resistance_pipe(100, 3, .016)
+    assert rod(100, 500, .5, 3, .016, h=.5) == library.resistance_pipe(500, 3, .016)
+    # 1.5 m in 100 ohm-m and 1.5 m in 300 ohm-m: 3/(1.5/100 + 1.5/300) = 150 ohm-m
+    assert rod(100, 300, 2, 3, .016, h=.5) == pytest.approx(library.resistance_pipe(150, 3, .016))
+    # The difference from the model is within the limits given in the comments
+    for upper, lower, low, high in ((100, 300, .88, 1.19), (300, 100, .88, 1.19),
+                                    (100, 1000, .76, 1.27), (1000, 100, .76, 1.27)):
+        for depth in (1, 3, 8):
+            for length in (1.5, 3, 10):
+                model = library.Network(upper, 1, rho_lower=lower, layer_depth=depth)
+                model.add_rod([0, 0, -.5], .008, length)
+                model.generate_model()
+                model.solve_model()
+                ratio = rod(upper, lower, depth, length, .016, h=.5)/model.V[0]
+                assert low < ratio < high
+
+
 def test_voltages_along_line():
     network = _solved(lambda n: n.add_mesh([0, 0, -.5], 10, 10, 3, 3, .05), .5)
     line = network.voltages_along_line((-2, 2), (4, 10), spacing=.25)

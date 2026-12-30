@@ -211,7 +211,7 @@ network.solve_model()
 - Everything else is used as in uniform soil.
 - `plot_geometry_3d()` also shows where the two layers meet, so you can see which electrodes reach the lower layer.
 - Strips and rods may pass through both layers. A plate must be completely in one layer.
-- The closed-form functions, such as `resistance_grid`, are for uniform soil only.
+- The closed-form functions, such as `resistance_grid`, are for uniform soil only. The exception is `resistance_pipe_two_layer`, a quick estimate for a single rod, for example to choose its length. It can differ from the model by about 20 %, or more if the layers are very different.
 - The calculation takes longer than in uniform soil, above all if one layer has a much higher resistivity than the other. For about 1000 elements the model took 1 s with a ratio of 3, and 6 s with a ratio of 100. A ratio of 1000 needs ten times as many images again, so use it for small networks only.
 
 ### Find the soil layers from measurements

@@ -9,7 +9,7 @@ This reference documents the public names exported by `earthing` (the module's `
 ```python
 from earthing import (
     Network, Soil, apparent_resistivity,
-    resistance_plate, resistance_pipe, resistance_strip,
+    resistance_plate, resistance_pipe, resistance_pipe_two_layer, resistance_strip,
     resistance_grid, resistance_grid_schwarz, resistance_grid_with_rods,
     e_step_50, e_touch_50, e_step_70, e_touch_70,
     e_mesh_step, e_mesh_step_grid,
@@ -64,6 +64,25 @@ Pipe-electrode resistance calculation (IEEE 80).
 - `L` (`float`): pipe length, m.
 - `d` (`float`): pipe diameter, m.
 - Returns: resistance, ohms (`float`).
+
+### `resistance_pipe_two_layer(rho, rho_lower, layer_depth, L, d, h=0)`
+
+Estimate for a vertical rod in soil with two layers. The average conductivity (1/ρ) along the rod gives one resistivity for the complete rod, L/(L_upper/ρ + L_lower/ρ_lower), which is used in `resistance_pipe`. Not taken from a standard.
+
+- `rho`, `rho_lower` (`float`): resistivity of the upper and lower layer, ohm-m.
+- `layer_depth` (`float`): depth of the upper layer from the ground surface, m.
+- `L`, `d` (`float`): length and diameter of the rod, m.
+- `h` (`float`, optional): depth of the top of the rod, m.
+- Returns: resistance, ohms (`float`).
+
+Compared with `Network`, for rods of 1.5 to 20 m:
+
+| Ratio of the resistivities | Difference |
+| --- | --- |
+| up to 3 | −12 % to +19 % |
+| up to 10 | −24 % to +27 % |
+
+It is least accurate if the rod ends close to the bottom of the upper layer.
 
 ### `resistance_strip(rho, L, w, t, method='IEEE142', thickness=0.0)`
 

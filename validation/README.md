@@ -62,6 +62,7 @@ Reference values were copied from these documents. Each case in `cases.py` recor
 | Grid resistance | `resistance_grid` | IEEE 80 Eq. (52), Annex B Examples 1–4 |
 | | `resistance_grid_with_rods`, `resistance_grid_schwarz` | IEEE 80 Eqs. (53)–(56) (default); ENA S34 R4–R6 worked examples 6.1.1 and 6.5.1 (`method='S34'`); S34 Figure B.1 factor k for 4–72 rods |
 | Electrode resistance | `resistance_pipe` | ENA S34 R1 worked examples; IEEE 80 Eq. (55) |
+| | `resistance_pipe_two_layer` | No published values. Compared with `Network` in `tests/test_network.py`, as it is only an estimate |
 | | `resistance_plate` | IEEE 142 Table 4-5 (default); ENA S34 R2 and its limits (`method='S34'`) |
 | | `resistance_strip` | IEEE 142 Table 4-5 (default); ENA S34 R7 and IS 3043:2018 clause 14.2.3 (`method='S34'`) |
 | | `resistance_parallel` | ENA S34 R10, worked example 6.5.6 |

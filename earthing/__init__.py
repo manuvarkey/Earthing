@@ -31,7 +31,8 @@ from numpy.linalg import norm, solve
 # can be used without it.
 
 __all__ = ["Network", "Soil", "apparent_resistivity",
-           "resistance_plate", "resistance_pipe", "resistance_strip",
+           "resistance_plate", "resistance_pipe", 
+           "resistance_pipe_two_layer", "resistance_strip",
            "resistance_grid", "resistance_grid_schwarz",
            "resistance_grid_with_rods",
            "e_step_50", "e_touch_50", "e_step_70", "e_touch_70",
@@ -116,6 +117,37 @@ def resistance_pipe(rho, L, d):
         d: dia of pipe (m)
     """
     return rho/(2*pi*L)*(log(8*L/d) - 1)
+
+def resistance_pipe_two_layer(rho, rho_lower, layer_depth, L, d, h=0):
+    """ Estimate the resistance of a vertical rod or pipe in soil with two layers
+    
+        Each metre of the rod is taken to give off current in proportion to the
+        conductivity (1/rho) of the soil around it. The average conductivity
+        along the rod then gives one resistivity for the complete rod:
+        
+            L/rho_rod = L_upper/rho + L_lower/rho_lower
+            
+        It is used in the formula for uniform soil, resistance_pipe().
+        
+        This is an approximation, as only the soil next to the rod is counted.
+        Compared with the model of Network, for rods of 1.5 to 20 m, it was from
+        12 % too low to 19 % too high if one resistivity was up to 3 times the 
+        other one, and from 24 % too low to 27 % too high up to 10 times. It is
+        least accurate if the rod ends close to the bottom of the upper layer. 
+        Use Network for the final design.
+    
+        rho: resistivity of upper layer (ohm-m)
+        rho_lower: resistivity of lower layer (ohm-m)
+        layer_depth: depth of upper layer from the ground surface (m)
+        L: length of rod (m)
+        d: dia of rod (m)
+        h: depth of the top of the rod (m)
+    """
+    # Length of the rod in each layer
+    L_upper = min(L, max(0, layer_depth - h))
+    L_lower = L - L_upper
+    rho_rod = L/(L_upper/rho + L_lower/rho_lower)
+    return resistance_pipe(rho_rod, L, d)
 
 def resistance_strip(rho, L, w, t, method='IEEE142', thickness=0.0):
     """ Resistance of a straight horizontal strip or round conductor
