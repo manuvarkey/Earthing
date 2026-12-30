@@ -33,7 +33,8 @@ from numpy.linalg import norm, solve
 __all__ = ["Network", "Soil", "apparent_resistivity",
            "resistance_plate", "resistance_pipe", 
            "resistance_pipe_two_layer", "resistance_strip",
-           "resistance_grid", "resistance_grid_schwarz",
+           "resistance_grid", "resistance_grid_two_layer",
+           "resistance_grid_schwarz",
            "resistance_grid_with_rods",
            "e_step_50", "e_touch_50", "e_step_70", "e_touch_70",
            "e_mesh_step", "e_mesh_step_grid",
@@ -119,22 +120,15 @@ def resistance_pipe(rho, L, d):
     return rho/(2*pi*L)*(log(8*L/d) - 1)
 
 def resistance_pipe_two_layer(rho, rho_lower, layer_depth, L, d, h=0):
-    """ Estimate the resistance of a vertical rod or pipe in soil with two layers
+    """ Resistance of a vertical rod or pipe in soil with two layers
     
-        Each metre of the rod is taken to give off current in proportion to the
-        conductivity (1/rho) of the soil around it. The average conductivity
-        along the rod then gives one resistivity for the complete rod:
+        The top of the rod must be in the upper layer. 
         
-            L/rho_rod = L_upper/rho + L_lower/rho_lower
-            
-        It is used in the formula for uniform soil, resistance_pipe().
-        
-        This is an approximation, as only the soil next to the rod is counted.
-        Compared with the model of Network, for rods of 1.5 to 20 m, it was from
-        12 % too low to 19 % too high if one resistivity was up to 3 times the 
-        other one, and from 24 % too low to 27 % too high up to 10 times. It is
-        least accurate if the rod ends close to the bottom of the upper layer. 
-        Use Network for the final design.
+        This is an estimate. Compared with the model of Network, for rods of 1.5 
+        to 20 m, the average difference was about 3 %. It was up to 12 % if one
+        resistivity was up to 3 times the other one, and up to 30 % for up to 10 
+        times. The result is most too high if the lower layer is the better one
+        and the rod only just reaches it. Use Network for the final design.
     
         rho: resistivity of upper layer (ohm-m)
         rho_lower: resistivity of lower layer (ohm-m)
@@ -142,12 +136,37 @@ def resistance_pipe_two_layer(rho, rho_lower, layer_depth, L, d, h=0):
         L: length of rod (m)
         d: dia of rod (m)
         h: depth of the top of the rod (m)
+        
+        Reference:
+            Chow, Elsherbiny and Salama, Resistance Formulas of Grounding Systems
+            in Two-Layer Earth, IEEE Trans. Power Delivery, vol. 11, no. 3, 
+            July 1996. Eq. (5) to (8), (13) and (14) for one rod
     """
-    # Length of the rod in each layer
-    L_upper = min(L, max(0, layer_depth - h))
-    L_lower = L - L_upper
-    rho_rod = L/(L_upper/rho + L_lower/rho_lower)
-    return resistance_pipe(rho_rod, L, d)
+    if h >= layer_depth:
+        raise ValueError('The top of the rod must be in the upper layer')
+        
+    # Resistance of a rod of 1 m length in soil of 1 ohm-m, Eq. (8). The last 
+    # term is the effect of the ground surface, which is less for a deeper rod.
+    a = d/2
+    g = (log(2*L/a) - 1 + log(2)/(1 + 4*log(2)*h/L))/(2*pi)
+    
+    # Effect of the lower layer on the part of the rod in the upper layer, 
+    # Eq. (13). K shows how different the layers are: 0 if they are the same, 
+    # positive if the lower layer has the higher resistivity.
+    K = (rho_lower - rho)/(rho_lower + rho)
+    R_layer = rho*log(1/(1 - K))/(2*pi*layer_depth)
+    
+    # Length of the rod in the lower layer
+    L_lower = h + L - layer_depth
+    if L_lower <= 0:
+        # The rod does not reach the lower layer, Eq. (14)
+        return rho*g/L + R_layer
+        
+    # The current leaves the rod in both layers, so there are two resistances in
+    # parallel, Eq. (5) to (7)
+    R_lower = rho_lower*g/L_lower
+    R_upper = rho*g/(L - L_lower) + R_layer
+    return 1/(1/R_lower + 1/R_upper)
 
 def resistance_strip(rho, L, w, t, method='IEEE142', thickness=0.0):
     """ Resistance of a straight horizontal strip or round conductor
@@ -194,6 +213,51 @@ def resistance_grid(rho, A, L, h=0.5):
 # Figure B.1 (chart range 0-72 rods)
 _S34_FIG_B1_K = np.array([[0, 0], [4, 2.6], [8, 4.3], [12, 5.3], [16, 6],
                           [20, 6.5], [24, 6.8], [40, 8], [64, 9], [72, 9.2]])
+
+def resistance_grid_two_layer(rho, rho_lower, layer_depth, A, L, D, d, h=0.5):
+    """ Resistance of a grid without rods in soil with two layers
+    
+        The grid must be in the upper layer.
+        
+        This is an estimate for grids which are roughly square. Compared with the
+        model of Network, for square grids of 10 to 60 m, it was from 4 % too low
+        to 7 % too high if one resistivity was up to 3 times the other one, and 
+        to 15 % too high up to 10 times. Long grids give a higher value: up to 
+        21 % too high for 60 m x 20 m, and 41 % for 80 m x 10 m. Use Network for
+        grids with rods, for touch and step voltages and for the final design.
+    
+        rho: resistivity of upper layer (ohm-m)
+        rho_lower: resistivity of lower layer (ohm-m)
+        layer_depth: depth of upper layer from the ground surface (m)
+        A: area of grid (m^2)
+        L: total length of grid conductors (m)
+        D: spacing between parallel conductors (m). If the spacing is different
+           along x and y, use sqrt(Dx*Dy)
+        d: diameter of grid conductor (m). For a strip use half of its width
+        h: depth of the grid (m)
+        
+        Reference:
+            Chow, Elsherbiny and Salama, Resistance Formulas of Grounding Systems
+            in Two-Layer Earth, IEEE Trans. Power Delivery, vol. 11, no. 3, 
+            July 1996. Eq. (1) to (4)
+    """
+    if h >= layer_depth:
+        raise ValueError('The grid must be in the upper layer')
+        
+    # Step 1: Resistance if all the soil was as the upper layer. This is a solid 
+    # plate of the same area, an addition because the grid is not solid, and a
+    # reduction for the depth.
+    R_plate = rho/4*sqrt(pi/A)
+    R_mesh = rho/(2*pi*L)*log(0.061*D/d)
+    R_upper = (R_plate + R_mesh)*(1 - 2.256*h/sqrt(A))
+    if rho == rho_lower:
+        return R_upper
+        
+    # Step 2: Add the effect of the lower layer. h0 is selected so that a very
+    # thin upper layer gives the resistance of a plate in the lower layer.
+    K = (rho_lower - rho)/(rho_lower + rho)
+    h0 = 0.9*sqrt(A/(2*pi))*log(1 - K)*(K - 1)/(2*K)
+    return R_upper - rho*log(1 - K)/(2*pi*(layer_depth + h0))
 
 def _pchip(x, xp, yp):
     """ Monotone piecewise cubic Hermite interpolation (Fritsch-Carlson)

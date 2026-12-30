@@ -94,24 +94,57 @@ def test_plot_shows_where_the_soil_layers_meet():
     assert surfaces(two_layers, zlim=(-1, 1)) == 1  # Below the plot
 
 
-def test_rod_formula_for_two_layers():
+def _difference_from_model(formula, build, soil):
+    """Resistance by a formula divided by that of the model"""
+    model = library.Network(soil[0], 1, *soil[1:])
+    build(model)
+    model.generate_model()
+    model.solve_model()
+    return formula/model.V[0]
+
+
+# Soils with the limits of the difference which are given in the comments
+SOILS = [(100, 300, .04, .12), (300, 100, .04, .12), (100, 1000, .06, .30), (1000, 100, .06, .30)]
+
+
+@pytest.mark.parametrize('rho, rho_lower, low, high', SOILS)
+@pytest.mark.parametrize('depth', [1, 1.5, 3, 8])
+def test_rod_formula_for_two_layers(rho, rho_lower, low, high, depth):
+    soil = (rho, rho_lower, depth)
+    for length in (1.5, 3, 10):
+        for diameter, top in ((.016, 0), (.05, .3), (.016, .5)):
+            ratio = _difference_from_model(
+                library.resistance_pipe_two_layer(*soil, length, diameter, h=top),
+                lambda n: n.add_rod([0, 0, -top], diameter/2, length), soil)
+            assert 1 - low < ratio < 1 + high
+
+
+@pytest.mark.parametrize('rho, rho_lower, high', [(100, 300, .07), (300, 100, .07), (100, 1000, .15), (1000, 100, .15)])
+def test_grid_formula_for_two_layers(rho, rho_lower, high):
+    for depth in (1, 5):
+        for side, n in ((10, 3), (30, 6)):
+            soil = (rho, rho_lower, depth)
+            ratio = _difference_from_model(
+                library.resistance_grid_two_layer(*soil, side**2, 2*n*side, side/(n - 1), .012),
+                lambda network: network.add_mesh([0, 0, -.5], side, side, n, n, .024), soil)
+            assert .96 < ratio < 1 + high
+
+
+def test_formulas_for_two_layers_with_equal_layers():
+    # A rod with its top at the surface: the same as in uniform soil
     rod = library.resistance_pipe_two_layer
-    # Completely in one of the layers: the same as in uniform soil
-    assert rod(100, 500, 4, 3, .016, h=.5) == library.resistance_pipe(100, 3, .016)
-    assert rod(100, 500, .5, 3, .016, h=.5) == library.resistance_pipe(500, 3, .016)
-    # 1.5 m in 100 ohm-m and 1.5 m in 300 ohm-m: 3/(1.5/100 + 1.5/300) = 150 ohm-m
-    assert rod(100, 300, 2, 3, .016, h=.5) == pytest.approx(library.resistance_pipe(150, 3, .016))
-    # The difference from the model is within the limits given in the comments
-    for upper, lower, low, high in ((100, 300, .88, 1.19), (300, 100, .88, 1.19),
-                                    (100, 1000, .76, 1.27), (1000, 100, .76, 1.27)):
-        for depth in (1, 3, 8):
-            for length in (1.5, 3, 10):
-                model = library.Network(upper, 1, rho_lower=lower, layer_depth=depth)
-                model.add_rod([0, 0, -.5], .008, length)
-                model.generate_model()
-                model.solve_model()
-                ratio = rod(upper, lower, depth, length, .016, h=.5)/model.V[0]
-                assert low < ratio < high
+    for depth in (2, 5):
+        assert rod(100, 100, depth, 3, .016) == pytest.approx(library.resistance_pipe(100, 3, .016))
+    # The result does not jump where the rod reaches the lower layer
+    assert rod(100, 500, 2.999999, 3, .016) == pytest.approx(rod(100, 500, 3, 3, .016), rel=1e-4)
+    # The resistivities may be equal or almost equal
+    grid = library.resistance_grid_two_layer
+    assert grid(100, 100, 3, 900, 360, 6, .012) == pytest.approx(grid(100, 100.001, 3, 900, 360, 6, .012), rel=1e-4)
+    # Both must start in the upper layer
+    with pytest.raises(ValueError):
+        rod(100, 500, .5, 3, .016, h=.5)
+    with pytest.raises(ValueError):
+        grid(100, 500, .5, 900, 360, 6, .012)
 
 
 def test_voltages_along_line():

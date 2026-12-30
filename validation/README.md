@@ -2,7 +2,7 @@
 
 This folder checks the `earthing` package against worked examples, tables and formulas from published earthing standards.
 
-**Current status:** 300 cases, 273 pass, 0 fail, 27 informational. See [report.md](report.md) for every case.
+**Current status:** 316 cases, 288 pass, 0 fail, 28 informational. See [report.md](report.md) for every case.
 
 ## Quick start
 
@@ -37,6 +37,7 @@ Other options for `run_validation.py`:
 | IEEE 142 | IEEE Std 142-2007, *Grounding of Industrial and Commercial Power Systems* (Table 4-5, Eq. 4.2) |
 | ENA S34 | ENA EREC S34 Issue 2 (2018), *Assessing the rise of earth potential at electrical installations* |
 | ENA TS 41-24 | ENA TS 41-24 Issue 2 (2018), *Main earthing systems in substations* |
+| Chow et al. | Y. L. Chow, M. M. Elsherbiny, M. M. A. Salama, *Resistance Formulas of Grounding Systems in Two-Layer Earth*, IEEE Trans. Power Delivery, vol. 11, no. 3, July 1996. A paper, not a standard |
 | IS 3043 | IS 3043:2018, *Code of Practice for Earthing* |
 | IS 3043:2026 | IS 3043:2026, Table 2 only. The values are taken from the gElectrical database, not from the standard itself |
 
@@ -62,7 +63,8 @@ Reference values were copied from these documents. Each case in `cases.py` recor
 | Grid resistance | `resistance_grid` | IEEE 80 Eq. (52), Annex B Examples 1–4 |
 | | `resistance_grid_with_rods`, `resistance_grid_schwarz` | IEEE 80 Eqs. (53)–(56) (default); ENA S34 R4–R6 worked examples 6.1.1 and 6.5.1 (`method='S34'`); S34 Figure B.1 factor k for 4–72 rods |
 | Electrode resistance | `resistance_pipe` | ENA S34 R1 worked examples; IEEE 80 Eq. (55) |
-| | `resistance_pipe_two_layer` | No published values. Compared with `Network` in `tests/test_network.py`, as it is only an estimate |
+| | `resistance_pipe_two_layer` | Chow et al. Table I. Also compared with `Network` in `tests/test_network.py` |
+| | `resistance_grid_two_layer` | The paper has no table for grids without rods. Compared with `Network` in `tests/test_network.py` |
 | | `resistance_plate` | IEEE 142 Table 4-5 (default); ENA S34 R2 and its limits (`method='S34'`) |
 | | `resistance_strip` | IEEE 142 Table 4-5 (default); ENA S34 R7 and IS 3043:2018 clause 14.2.3 (`method='S34'`) |
 | | `resistance_parallel` | ENA S34 R10, worked example 6.5.6 |
@@ -157,6 +159,20 @@ Grid 3 of Annex H is Grid 2 in soil with two layers, 300 Ω·m to a depth of 6.0
 | Step, corner (V) | 101.9 | 103.5 | 101.6 | 117.0 | 102.0 |
 
 The other published example with two layers, IEEE 80 Annex B.5, does not agree: the resistance is 16 % below the EPRI result (1.138 Ω against 1.353 Ω) and the touch voltage at the mesh centre is 43.7 % of the grid voltage against 49.7 %. The cause is not known. The two cases are informational, because the same program agrees with CDEGS above, and the unit tests check that the potential and the current are the same on both sides of the place where the layers meet.
+
+Chow et al. quote computer results of other authors for electrodes that pass through both layers. K = (ρ lower − ρ upper)/(ρ lower + ρ upper):
+
+| Case | Published | Lines, 0.5 m |
+| --- | --- | --- |
+| 30 m rod, 1 Ω·m above 100 Ω·m, 10 % in the upper layer | 0.536 Ω | 0.535 Ω |
+| The same, 50 % | 0.131 Ω | 0.131 Ω |
+| The same, 90 % | 0.076 Ω | 0.077 Ω |
+| 20 m grid with nine 10 m rods, K = 0 | 1.81 Ω | 1.78 Ω |
+| The same, K = 0.9 | 7.78 Ω | 7.98 Ω |
+| The same, K = 0.5 | 3.50 Ω | 3.48 Ω |
+| The same, K = −0.9 | 0.164 Ω | 0.153 Ω |
+
+The last case is 7 % lower and informational. The cause is not known. The result does not change with the element size.
 
 ENA S34 also quotes computer results, for the 30 m × 20 m grid with ten rods of its case study 1. It does not name the program. Touch voltage in percent of the grid voltage:
 

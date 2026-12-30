@@ -54,6 +54,7 @@ TS4124 = "ENA TS 41-24:2018"
 IEEE142 = "IEEE Std 142-2007"
 IS3043 = "IS 3043:2018"
 IS3043_2026 = "IS 3043:2026"
+CHOW = "Chow et al. 1996"
 
 CLOSED = "closed-form"
 NUMERICAL = "numerical"
@@ -1104,6 +1105,64 @@ def _annex_h_network(with_rods, two_layers=False):
     return n
 
 
+# Chow, Elsherbiny and Salama, "Resistance Formulas of Grounding Systems in
+# Two-Layer Earth", IEEE Trans. Power Delivery, vol. 11, no. 3, July 1996.
+# Table I: rod of 30 m, radius 7 mm, in 1 ohm-m above 100 ohm-m.
+# (part of the rod in the upper layer, computer result, result of the formula)
+CHOW_TABLE_1 = ((0.1, 0.536, 0.59), (0.3, 0.207, 0.22), (0.5, 0.131, 0.13),
+                (0.7, 0.096, 0.10), (0.9, 0.076, 0.07))
+# Table VI: grid of 20 m x 20 m with 2 x 2 meshes and rods of 10 m. The upper
+# layer has 100 ohm-m and a depth of 5 m. (number of rods, K, computer result)
+CHOW_TABLE_6 = ((2, 0, 2.28), (5, 0, 2.00), (9, 0, 1.81), (9, 0.9, 7.78),
+                (9, 0.5, 3.50), (9, -0.9, 0.164))
+
+
+def _chow_rod_resistance(part):
+    n = e.Network(1, 1, rho_lower=100, layer_depth=30 * part)
+    n.add_rod([0, 0, 0], 0.007, 30)
+    n.generate_model()
+    n.solve_model()
+    return n.V[0]
+
+
+def _chow_grid_resistance(rods, K):
+    n = e.Network(100, 1, rho_lower=100 * (1 + K) / (1 - K), layer_depth=5)
+    n.add_mesh([0, 0, -0.5], 20, 20, 3, 3, 2 * 0.01)
+    # The paper does not give the places of 2 and 5 rods. Taken as two opposite
+    # corners, and as the four corners and the centre.
+    places = [(0, 0), (20, 20), (0, 20), (20, 0), (10, 10),
+              (0, 10), (10, 0), (20, 10), (10, 20)]
+    for x, y in places[:rods]:
+        n.add_rod([x, y, -0.5], 0.01, 10)
+    n.generate_model()
+    n.solve_model()
+    return n.V[0]
+
+
+def _chow_cases() -> List[Case]:
+    cases = []
+    for part, computer, formula in CHOW_TABLE_1:
+        text = "30 m rod in 1 ohm-m above 100 ohm-m, {:.0f} % in the upper layer".format(100 * part)
+        cases.append(Case(
+            "CHOW-T1-formula-{}".format(part), CHOW, "Table I, Eq. (5)", text, "resistance_pipe_two_layer",
+            (lambda part=part: e.resistance_pipe_two_layer(1, 100, 30 * part, 30, 0.014)),
+            formula, "ohm", rtol=None, atol=0.005, note="The paper gives two decimals"))
+        cases.append(Case(
+            "NUM-CHOW-T1-{}".format(part), CHOW, "Table I, computer result", "Network: " + text,
+            "Network.generate_model", (lambda part=part: _chow_rod_resistance(part)),
+            computer, "ohm", rtol=RTOL_NUM_RESISTANCE, kind=NUMERICAL))
+    for rods, K, computer in CHOW_TABLE_6:
+        low = K == -0.9
+        cases.append(Case(
+            "NUM-CHOW-T6-{}rods-K{}".format(rods, K), CHOW, "Table VI, computer result",
+            "Network: 20 m x 20 m grid with {} rods of 10 m, K = {}".format(rods, K),
+            "Network.generate_model", (lambda rods=rods, K=K: _chow_grid_resistance(rods, K)),
+            computer, "ohm", rtol=None if low else RTOL_NUM_RESISTANCE, kind=NUMERICAL,
+            note="About 7 % lower than the paper; the cause is not known. The result does "
+                 "not change with the element size" if low else ""))
+    return cases
+
+
 def _default_resistance(build=None):
     """Resistance with the default settings of generate_model(). Without build:
     IEEE 80 Example 2."""
@@ -1652,4 +1711,4 @@ def iec60479_touch_voltage(body_current):
 
 def all_cases() -> List[Case]:
     return (_ieee80_cases() + _s34_cases() + _ts4124_cases() + _is3043_cases()
-            + _numerical_cases())
+            + _numerical_cases() + _chow_cases())

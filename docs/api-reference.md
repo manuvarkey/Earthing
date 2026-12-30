@@ -10,7 +10,7 @@ This reference documents the public names exported by `earthing` (the module's `
 from earthing import (
     Network, Soil, apparent_resistivity,
     resistance_plate, resistance_pipe, resistance_pipe_two_layer, resistance_strip,
-    resistance_grid, resistance_grid_schwarz, resistance_grid_with_rods,
+    resistance_grid, resistance_grid_two_layer, resistance_grid_schwarz, resistance_grid_with_rods,
     e_step_50, e_touch_50, e_step_70, e_touch_70,
     e_mesh_step, e_mesh_step_grid,
     e_touch_external, e_touch_fence, e_touch_fence_peripheral,
@@ -67,7 +67,7 @@ Pipe-electrode resistance calculation (IEEE 80).
 
 ### `resistance_pipe_two_layer(rho, rho_lower, layer_depth, L, d, h=0)`
 
-Estimate for a vertical rod in soil with two layers. The average conductivity (1/ρ) along the rod gives one resistivity for the complete rod, L/(L_upper/ρ + L_lower/ρ_lower), which is used in `resistance_pipe`. Not taken from a standard.
+Estimate for a vertical rod in soil with two layers. The top of the rod must be in the upper layer, otherwise a `ValueError` is raised. Source: Y. L. Chow, M. M. Elsherbiny and M. M. A. Salama, *Resistance Formulas of Grounding Systems in Two-Layer Earth*, IEEE Transactions on Power Delivery, vol. 11, no. 3, July 1996, Eqs. (5) to (8), (13) and (14) for one rod.
 
 - `rho`, `rho_lower` (`float`): resistivity of the upper and lower layer, ohm-m.
 - `layer_depth` (`float`): depth of the upper layer from the ground surface, m.
@@ -75,14 +75,7 @@ Estimate for a vertical rod in soil with two layers. The average conductivity (1
 - `h` (`float`, optional): depth of the top of the rod, m.
 - Returns: resistance, ohms (`float`).
 
-Compared with `Network`, for rods of 1.5 to 20 m:
-
-| Ratio of the resistivities | Difference |
-| --- | --- |
-| up to 3 | −12 % to +19 % |
-| up to 10 | −24 % to +27 % |
-
-It is least accurate if the rod ends close to the bottom of the upper layer.
+The average difference from `Network` was about 3 %. It was up to 12 % if one resistivity is up to 3 times the other one, and up to 30 % for up to 10 times. The value is most too high if the lower layer is the better one and the rod only just reaches it.
 
 ### `resistance_strip(rho, L, w, t, method='IEEE142', thickness=0.0)`
 
@@ -107,6 +100,28 @@ Ground-grid resistance calculation (IEEE 80).
 - `L` (`float`): total buried conductor length, m.
 - `h` (`float`, optional): grid burial depth, m; default `0.5`.
 - Returns: resistance, ohms (`float`).
+
+### `resistance_grid_two_layer(rho, rho_lower, layer_depth, A, L, D, d, h=0.5)`
+
+Estimate for a grid without rods in soil with two layers. The grid must be in the upper layer, otherwise a `ValueError` is raised. Source: the same paper as for `resistance_pipe_two_layer`, Eqs. (1) to (4).
+
+- `rho`, `rho_lower` (`float`): resistivity of the upper and lower layer, ohm-m.
+- `layer_depth` (`float`): depth of the upper layer from the ground surface, m.
+- `A` (`float`): area of the grid, m².
+- `L` (`float`): total length of the grid conductors, m.
+- `D` (`float`): spacing between parallel conductors, m. If it is different along x and y, use √(Dx·Dy).
+- `d` (`float`): diameter of the grid conductor, m. For a strip use half of its width.
+- `h` (`float`, optional): depth of the grid, m.
+- Returns: resistance, ohms (`float`).
+
+Use it for grids that are roughly square. Difference from `Network`, for resistivities that differ up to 10 times:
+
+| Grid | Difference |
+| --- | --- |
+| Square, 10 to 60 m | −4 % to +15 % |
+| 40 m × 20 m | −1 % to +16 % |
+| 60 m × 20 m | +2 % to +21 % |
+| 80 m × 10 m | +10 % to +41 % |
 
 ### `resistance_grid_schwarz(rho, A, Lc, h, d, Lr=0, nR=0, d_r=None, ratio=1.0, k1=None, k2=None)`
 
