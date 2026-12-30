@@ -24,6 +24,14 @@ import earthing as library  # noqa: E402
 DISCS = {'lines': False, 'min_pieces': None}
 
 
+@pytest.fixture(autouse=True)
+def close_plots():
+    """Plots stay in memory until they are closed"""
+    yield
+    if 'matplotlib.pyplot' in sys.modules:
+        sys.modules['matplotlib.pyplot'].close('all')
+
+
 def _solved(build, size, rho=100):
     network = library.Network(rho, 1)
     build(network)
@@ -794,6 +802,17 @@ def test_soil_from_measurements(soil):
     errors = np.array([1.03, .97, 1.02, .98, 1.03, 1, .97, 1.02, .99])
     found = library.Soil.from_measurements(spacing, measured*errors)
     assert (found.rho, found.rho_lower, found.layer_depth) == pytest.approx(soil, rel=.15)
+
+
+@pytest.mark.parametrize('soil', [(100,), (100, 500, 2)])
+def test_plot_of_measurements(soil):
+    soil = library.Soil(*soil)
+    spacing = [1, 2, 4, 8]
+    measured = soil.predict_measurements(spacing=spacing)
+    curve, points = soil.plot_measurements(spacing, measured, show=False).lines
+    assert points.get_ydata() == pytest.approx(measured)
+    # The curve passes through the points
+    assert np.interp(spacing, *curve.get_data()) == pytest.approx(measured, rel=1e-3)
 
 
 def test_measurements_in_uniform_soil_and_errors():

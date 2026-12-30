@@ -40,6 +40,7 @@ Uniform soil, or soil with two layers. The arguments are those of `Network`.
 
 - `Soil.from_measurements(spacing, resistivity)`: finds the two layers which fit the measurements best. Needs at least 3 different spacings. The ratio of the resistivities is searched from 1/100 to 100, and the depth from half of the smallest spacing to the largest one. A warning is given if the best value is at such a limit. Returns a `Soil` with `rho`, `rho_lower` and `layer_depth`.
 - `soil.predict_measurements(spacing)`: the apparent resistivity that a measurement would give in this soil. The pins are taken as points at the surface, which is close if the spacing is at least 10 times their depth.
+- `soil.plot_measurements(spacing, resistivity, title='Soil measurements', show=True)`: plots measurements together with the curve expected for this soil. Returns the Matplotlib axes.
 
 ## Resistance calculations
 

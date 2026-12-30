@@ -230,12 +230,13 @@ print(soil.rho, soil.rho_lower, soil.layer_depth)
 
 # Compare the soil found with the measurements.
 print(soil.predict_measurements(spacing=spacing) / resistivity)
+soil.plot_measurements(spacing=spacing, resistivity=resistivity)
 
 network = Network(rho=soil.rho, Ig=500.0, rho_lower=soil.rho_lower,
                   layer_depth=soil.layer_depth)
 ```
 
-- Always make the comparison. If a value differs a lot, the measurement may be wrong, or the soil may have more than two layers.
+- Always make the comparison. In the plot, the points must be close to the curve. If a value differs a lot, the measurement may be wrong, or the soil may have more than two layers.
 - Keep the pins short: the spacing should be at least 10 times their depth. In a simulation with pins of 0.3 m, a spacing of 0.5 m gave a value 15 % too low.
 - Use some spacings that are smaller than the depth of the upper layer, and some that are several times larger. Otherwise the result is not reliable.
 - If both resistivities are almost equal, the soil is uniform and the depth has no meaning.

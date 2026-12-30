@@ -1028,6 +1028,51 @@ class Soil:
                           stacklevel=2)
         return best_soil
 
+    def plot_measurements(self, spacing, resistivity, 
+                          title='Soil measurements', show=True):
+        """ Plot measurements with four pins together with the curve expected
+            for this soil. The points must be close to the curve, otherwise this
+            soil does not describe the measurements well.
+            
+            spacing: Distances between adjacent pins (m)
+            resistivity: Apparent resistivity for each spacing (ohm-m), see
+                         apparent_resistivity()
+            title: Display title
+            show: True: Display the plot now. False: Only draw it, so that it 
+                  can be changed or saved first
+            Returns: Matplotlib axes of the plot
+        """
+        import matplotlib.pyplot as plt
+        ax = plt.figure().add_subplot()
+        
+        # Draw the curve a little beyond the measurements on both sides
+        curve = np.geomspace(np.min(spacing)/1.5, np.max(spacing)*1.5, 100)
+        if self.layer_depth is None:
+            label = 'Soil: %.3g ohm-m' % self.rho
+        else:
+            label = 'Soil: %.3g ohm-m down to %.3g m, %.3g ohm-m below' \
+                    % (self.rho, self.layer_depth, self.rho_lower)
+        ax.plot(curve, self.predict_measurements(spacing=curve), 
+                color='#257de0', linewidth=2, label=label)
+        ax.plot(spacing, resistivity, 'o', color='#f47230', markersize=8, 
+                label='Measurements')
+        
+        # Both axes are logarithmic, as the values cover a wide range. Write the
+        # numbers in full, for example 200 and not 2 x 10^2.
+        ax.set(xscale='log', yscale='log', 
+               xlabel='Distance between pins (m)', 
+               ylabel='Apparent resistivity (ohm-m)')
+        for axis in (ax.xaxis, ax.yaxis):
+            axis.set_major_locator(plt.LogLocator(subs=(1, 2, 5)))
+            axis.set_major_formatter(plt.FormatStrFormatter('%g'))
+            axis.set_minor_formatter(plt.NullFormatter())
+        ax.set_title(title)
+        ax.grid(alpha=0.3)
+        ax.legend()
+        if show:
+            plt.show()
+        return ax
+
 
 ## CALCULATION ELEMENT CLASSES
 
