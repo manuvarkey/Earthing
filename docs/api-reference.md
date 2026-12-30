@@ -8,7 +8,7 @@ This reference documents the public names exported by `earthing` (the module's `
 
 ```python
 from earthing import (
-    Network,
+    Network, Soil, resistivity_wenner,
     resistance_plate, resistance_pipe, resistance_strip,
     resistance_grid, resistance_grid_schwarz, resistance_grid_with_rods,
     e_step_50, e_touch_50, e_step_70, e_touch_70,
@@ -22,6 +22,24 @@ from earthing import (
     resistance_parallel, rectangle,
 )
 ```
+
+## Soil resistivity
+
+### `resistivity_wenner(a, R, b=0)`
+
+Apparent resistivity from a measurement with four pins at equal distances (Wenner method), IEEE Std 80 Eq. (44). With `b=0` it is 2πaR, Eq. (45).
+
+- `a`: distance between adjacent pins, m.
+- `R`: measured resistance, ohms.
+- `b`: depth of the pins, m.
+- Returns: apparent resistivity, ohm-m. All inputs can be arrays.
+
+### `Soil(rho, rho_lower=None, layer_depth=None)`
+
+Uniform soil, or soil with two layers. The arguments are those of `Network`.
+
+- `Soil.from_wenner(spacing, resistivity)`: finds the two layers which fit the measurements best. Needs at least 3 different spacings. The ratio of the resistivities is searched from 1/100 to 100, and the depth from half of the smallest spacing to the largest one. A warning is given if the best value is at such a limit. Returns a `Soil` with `rho`, `rho_lower` and `layer_depth`.
+- `soil.wenner_resistivity(spacing)`: the apparent resistivity that a measurement would give in this soil.
 
 ## Resistance calculations
 
@@ -373,7 +391,6 @@ The following classes exist in `earthing.__init__` but are not included in the m
 
 - `DiscreteElement`, `DiscreteElementPlate`, `DiscreteElementLine`, `DiscreteElementCylindrical`: the elements into which electrodes are divided. Each one calculates the potential it causes at other points, in `pot_coeff()`, and `potential()` adds the effect of the ground surface and the soil layers. `DiscreteElementCylindrical` is not used by `Network`. The old spellings `Descrete*` are kept as deprecated aliases.
 - `NetworkElement`, `NetworkElementPlate`, `NetworkElementConductor`, `NetworkElementStrip`, `NetworkElementPipe`: electrode primitives and their discretisation helpers. `NetworkElementConductor` is the common base of strips and rods.
-- `Soil`: the resistivities and the depth of the layers. It gives the images of an element, in `images()`.
 
 Their methods may change without notice. Prefer the exported functions and `Network` class.
 

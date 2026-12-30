@@ -2,7 +2,7 @@
 
 This folder checks the `earthing` package against worked examples, tables and formulas from published earthing standards.
 
-**Current status:** 283 cases, 258 pass, 0 fail, 25 informational. See [report.md](report.md) for every case.
+**Current status:** 300 cases, 273 pass, 0 fail, 27 informational. See [report.md](report.md) for every case.
 
 ## Quick start
 
@@ -65,6 +65,7 @@ Reference values were copied from these documents. Each case in `cases.py` recor
 | | `resistance_plate` | IEEE 142 Table 4-5 (default); ENA S34 R2 and its limits (`method='S34'`) |
 | | `resistance_strip` | IEEE 142 Table 4-5 (default); ENA S34 R7 and IS 3043:2018 clause 14.2.3 (`method='S34'`) |
 | | `resistance_parallel` | ENA S34 R10, worked example 6.5.6 |
+| Soil measurements | `resistivity_wenner`, `Soil.wenner_resistivity`, `Soil.from_wenner` | IEEE 80 Annex E, Tables E.1 and E.2, two soils. The three shortest spacings of Table E.2 are too low: at 0.305 m it gives 57 Ω·m in soil with an upper layer of 100 Ω·m and a depth of 6.1 m. They are left out |
 | Surface potentials | `e_touch_external`, `e_touch_fence`, `contour_distance`, `surface_potential_rod` | ENA S34 P1, P2, P7 and P6.2 worked examples |
 | | `e_touch_fence_peripheral`, `e_step_external`, `surface_potential_hemisphere`, `surface_potential_grid` | ENA S34 P3, P5, P6.1 and P6.3, formula identities only |
 | Current | `max_current_density` | ENA S34 C2 (default) and TS 41-24 Table 8 (96 ratings); IS 3043 clause 15.3; IEEE 142 Eq. (4.2) |

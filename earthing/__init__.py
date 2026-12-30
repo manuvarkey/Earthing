@@ -29,7 +29,7 @@ from numpy.linalg import norm, solve
 # Matplotlib is imported in the plotting functions only, so the calculations
 # can be used without it.
 
-__all__ = ["Network",
+__all__ = ["Network", "Soil", "resistivity_wenner",
            "resistance_plate", "resistance_pipe", "resistance_strip",
            "resistance_grid", "resistance_grid_schwarz",
            "resistance_grid_with_rods",
@@ -52,6 +52,27 @@ def plot_cycler():
     from cycler import cycler
     return (cycler(color=list('grcy')))
 eplot_linewidth = 3
+
+## Soil resistivity functions
+
+def resistivity_wenner(a, R, b=0):
+    """ Resistivity of soil from a measurement with four pins (Wenner method)
+        The pins are in a straight line at equal distances. This is the
+        resistivity which uniform soil would have. It is called the apparent
+        resistivity. Measure with several distances and use Soil.from_wenner()
+        to find two layers.
+        
+        a: Distance between adjacent pins (m)
+        R: Measured resistance, voltage between the inner pins divided by the
+           current through the outer pins (ohm)
+        b: Depth of the pins (m). Can be 0 if it is small compared to a.
+        Returns: Apparent resistivity (ohm-m)
+        
+        Reference:
+            IEEE 80, Eq. (44). With b = 0 this is Eq. (45), 2*pi*a*R
+    """
+    a, R, b = (np.asarray(value, dtype=float) for value in (a, R, b))
+    return 4*pi*a*R/(1 + 2*a/np.sqrt(a**2 + 4*b**2) - a/np.sqrt(a**2 + b**2))
 
 ## Resistance functions
     
@@ -873,6 +894,100 @@ class Soil:
             for n in range(0, n_trips+1):
                 images.append((ratio*(1 + K)*(1 - K)*K**n, True, 2*n*depth))
         return images
+        
+    def wenner_resistivity(self, spacing):
+        """ Find the apparent resistivity that a measurement with four pins 
+            would give in this soil, see resistivity_wenner()
+            
+            spacing: Distance between adjacent pins (m), a number or an array
+            Returns: Apparent resistivity (ohm-m)
+        """
+        a = np.asarray(spacing, dtype=float)
+        
+        # Each pin is a point at the surface, so it is in the upper layer. The
+        # images are straight above and below the pin.
+        weight, mirror, shift = np.array(self.images(False, False)).T
+        
+        def potential(distance):
+            """ Potential at the surface when a pin gives off 1 A """
+            D = np.sqrt(distance[..., np.newaxis]**2 + shift**2)
+            return self.rho/(4*pi)*np.sum(weight/D, axis=-1)
+            
+        # Current enters at one outer pin and leaves at the other one. Each inner
+        # pin is at distance a from one of them and 2*a from the other one, so
+        # its potential is V(a) - V(2*a). The other inner pin has the same value
+        # with the opposite sign.
+        R = 2*(potential(a) - potential(2*a))
+        return resistivity_wenner(a, R)
+        
+    @classmethod
+    def from_wenner(cls, spacing, resistivity):
+        """ Find the soil with two layers that fits measurements with four pins
+        
+            Many soils are tried, and the one with the smallest differences is
+            used. The differences are relative, so that high and low values 
+            count the same. Compare the result with the measurements, using
+            wenner_resistivity().
+            
+            spacing: Distances between adjacent pins (m), at least 3
+            resistivity: Apparent resistivity for each distance (ohm-m), see
+                         resistivity_wenner()
+            Returns: Soil
+        """
+        spacing = np.array(spacing, dtype=float)
+        resistivity = np.array(resistivity, dtype=float)
+        if spacing.ndim != 1 or spacing.shape != resistivity.shape:
+            raise ValueError('One resistivity is required for each spacing')
+        if len(np.unique(spacing)) < 3:
+            raise ValueError('At least 3 different spacings are required')
+        if np.any(spacing <= 0) or np.any(resistivity <= 0):
+            raise ValueError('Spacings and resistivities must be positive')
+            
+        def fit(log_ratio, log_depth):
+            """ Find the best soil with the given ratio of the resistivities and
+                depth of the upper layer
+                Returns: (sum of squares of the differences, soil)
+            """
+            ratio, depth = np.exp(log_ratio), np.exp(log_depth)
+            # The apparent resistivity is proportional to that of the upper
+            # layer. So calculate for 1 ohm-m, and then scale the result to the 
+            # measurements.
+            soil = cls(1, ratio, depth)
+            difference = np.log(resistivity/soil.wenner_resistivity(spacing))
+            log_rho = np.mean(difference)
+            rho = float(np.exp(log_rho))
+            return (np.sum((difference - log_rho)**2), 
+                    cls(rho, float(rho*ratio), float(depth)))
+                    
+        # Limits of the search. Logarithms are used, as the values can differ
+        # by many times.
+        # Lower layer: 1/100 to 100 times the resistivity of the upper one
+        # Depth: half of the smallest spacing to the largest spacing. Other
+        #        depths have little effect on the measurements.
+        low = np.log([1/100, np.min(spacing)/2])
+        high = np.log([100, np.max(spacing)])
+        
+        # Try a table of 15 x 15 soils. Then search again around the best one,
+        # each time with half of the range.
+        centre = (low + high)/2
+        half_range = (high - low)/2
+        best_error = inf
+        for step in range(20):
+            start = np.maximum(centre - half_range, low)
+            end = np.minimum(centre + half_range, high)
+            for log_ratio in np.linspace(start[0], end[0], 15):
+                for log_depth in np.linspace(start[1], end[1], 15):
+                    error, soil = fit(log_ratio, log_depth)
+                    if error < best_error:
+                        best_error, best_soil = error, soil
+                        centre = np.array([log_ratio, log_depth])
+            half_range = half_range/2
+            
+        if np.any(np.isclose(centre, low)) or np.any(np.isclose(centre, high)):
+            warnings.warn('The measurements do not show two layers clearly. Check '
+                          'the result, or measure with more spacings',
+                          stacklevel=2)
+        return best_soil
 
 
 ## CALCULATION ELEMENT CLASSES

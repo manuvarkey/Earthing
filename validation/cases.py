@@ -259,6 +259,16 @@ def ts4124_jlimit(rho, t):
 # Closed-form cases: IEEE Std 80-2000
 # ---------------------------------------------------------------------------
 
+WENNER_SPACINGS = (0.305, 0.915, 1.524, 4.573, 6.098, 9.146, 15.244, 21.341, 27.439, 33.537, 39.634, 45.731)
+# Soil type, (upper and lower resistivity, depth), apparent resistivities
+WENNER_SOILS = (
+    (1, (100, 300, 6.096),
+     (56.94, 88.07, 95.48, 110.71, 120.76, 143.10, 181.70, 208.78, 227.75, 241.48, 251.77, 259.76)),
+    (2, (300, 100, 6.096),
+     (170.74, 263.46, 283.06, 269.67, 247.57, 202.12, 144.05, 120.28, 110.68, 106.41, 104.34, 103.16)),
+)
+
+
 def _ieee80_cases() -> List[Case]:
     cases = []
 
@@ -466,6 +476,31 @@ def _ieee80_cases() -> List[Case]:
         lambda: e.resistance_pipe(400, 7.5, 0.016),
         ieee80_eq55_single_rod(400, 7.5, 0.016), "ohm", rtol=1e-9))
 
+    # Soil measurements with four pins, Annex E. The apparent resistivities of
+    # Table E.2 were calculated by IEEE for the two soils of Table E.1.
+    cases.append(Case(
+        "IEEE80-E2-resistivity", IEEE80, "Eq. (45), Table E.2",
+        "Apparent resistivity for 4.573 m between pins and 3.85 ohm", "resistivity_wenner",
+        lambda: float(e.resistivity_wenner(4.573, 3.85)), 110.71, "ohm-m"))
+    for number, soil, table in WENNER_SOILS:
+        for spacing in (0.305, 4.573, 9.146, 21.341, 45.731):
+            known = spacing > 2
+            cases.append(Case(
+                "IEEE80-E2-soil{}-{}m".format(number, spacing), IEEE80, "Table E.2",
+                "Apparent resistivity in soil {} for {} m between pins".format(number, spacing),
+                "Soil.wenner_resistivity",
+                (lambda s=soil, a=spacing: float(e.Soil(*s).wenner_resistivity(a))),
+                table[WENNER_SPACINGS.index(spacing)], "ohm-m", rtol=RTOL_ROUNDING if known else None,
+                note="" if known else
+                "Informational: for pins this close the value must be that of the upper layer, {} ohm-m. "
+                "The three shortest spacings of Table E.2 are too low.".format(soil[0])))
+        for item, reference, unit in zip(("rho", "rho_lower", "layer_depth"), soil, ("ohm-m", "ohm-m", "m")):
+            cases.append(Case(
+                "IEEE80-E2-fit{}-{}".format(number, item), IEEE80, "Tables E.1 and E.2",
+                "Soil {} found from Table E.2: {}".format(number, item), "Soil.from_wenner",
+                (lambda a=table, b=item: getattr(e.Soil.from_wenner(WENNER_SPACINGS[3:], a[3:]), b)),
+                reference, unit, rtol=0.02,
+                note="The three shortest spacings are left out, as Table E.2 is too low there."))
     return cases
 
 

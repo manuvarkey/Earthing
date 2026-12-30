@@ -213,6 +213,31 @@ network.solve_model()
 - The closed-form functions, such as `resistance_grid`, are for uniform soil only.
 - The calculation takes longer than in uniform soil, above all if one layer has a much higher resistivity than the other. For about 1000 elements the model took 1 s with a ratio of 3, and 6 s with a ratio of 100. A ratio of 1000 needs ten times as many images again, so use it for small networks only.
 
+### Find the soil layers from measurements
+
+Measure with four pins at equal distances (Wenner method), for several distances:
+
+```python
+from earthing import Network, Soil, resistivity_wenner
+
+spacing = [1, 2, 4, 8, 16, 32]                   # Between adjacent pins, m
+resistance = [16.4, 9.2, 5.95, 4.35, 3.1, 1.94]  # Measured, ohm
+resistivity = resistivity_wenner(spacing, resistance)
+
+soil = Soil.from_wenner(spacing, resistivity)
+print(soil.rho, soil.rho_lower, soil.layer_depth)
+
+# Compare the soil found with the measurements.
+print(soil.wenner_resistivity(spacing) / resistivity)
+
+network = Network(soil.rho, 500.0, soil.rho_lower, soil.layer_depth)
+```
+
+- Always make the comparison. If a value differs a lot, the measurement may be wrong, or the soil may have more than two layers.
+- Use some spacings that are smaller than the depth of the upper layer, and some that are several times larger. Otherwise the result is not reliable.
+- If both resistivities are almost equal, the soil is uniform and the depth has no meaning.
+- Resistivity changes with the season. Measure in the dry season, or allow for it.
+
 ### Backfill around electrodes
 
 A rod in a hole filled with bentonite, conductive compound or concrete has a lower resistance. Give the resistivity and the outer radius of the material:
