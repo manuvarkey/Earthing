@@ -2,7 +2,7 @@
 
 The full notes of each version are on the [releases page](https://github.com/manuvarkey/Earthing/releases).
 
-## 3.2.0
+## 3.2.0 - 2026-12-31
 
 Earlier results change only for strips with elements shorter than about half of their width: half of these elements were left out by mistake. The resistance of a 2 m strip with elements of 10 mm is now 43.7 instead of 44.0 ohm.
 
