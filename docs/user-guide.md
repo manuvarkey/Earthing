@@ -285,7 +285,8 @@ The method for plates is simple, and has been compared with a detailed model for
 | Backfill | Result for the resistance |
 | --- | --- |
 | Better than the soil | 1 to 6 % too low |
-| Like the soil | less than 1 % off |
+| Like the soil, uniform soil | about 1 % off or less |
+| Like one of two soil layers | up to 6 % too low |
 | 3 times the resistivity of the soil | 3 to 10 % too high |
 
 Allow for this if the result is close to a limit. A strip or pipe from the plate up to the ground can be added as usual. The part of it inside the pit is left out, as it adds nothing there.
