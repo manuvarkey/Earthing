@@ -17,7 +17,6 @@ The package metadata declares Python 3.6 or newer, NumPy 1.22 or newer, and Matp
 Matplotlib is only needed for the plots. A program that does not use them can leave it out, and all calculations still work:
 
 - pip: `python3 -m pip install numpy`, then `python3 -m pip install --no-deps earthing`.
-- pixi: add `matplotlib = { version = "*", env-markers = "sys_platform == 'never'" }` under `[pypi-options.dependency-overrides]`.
 - uv: add `override-dependencies = ["matplotlib ; sys_platform == 'never'"]` under `[tool.uv]`.
 
 Check the installation:
