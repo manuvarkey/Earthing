@@ -2,7 +2,7 @@
 
 This folder checks the `earthing` package against worked examples, tables and formulas from published earthing standards.
 
-**Current status:** 325 cases, 294 pass, 0 fail, 31 informational. See [report.md](report.md) for every case.
+**Current status:** 347 cases, 312 pass, 0 fail, 35 informational. See [report.md](report.md) for every case.
 
 ## Quick start
 
@@ -114,6 +114,12 @@ For Example 4, IEEE 80 does not say which corner EPRI used, so the largest over 
 | Two sub-networks (`add_subnet`) | IEEE 142 two-rod formula | 0.05 m | −0.1 % |
 | 3 m rod in concrete, 60 Ω·m, 250 mm | IEEE 80 Eq. (58) | default | −0.2 % |
 | 3 m rod in bentonite, 2.5 Ω·m, 150 mm | IEEE 80 Eq. (58) | default | −1.0 % |
+| 0.6 m plate in a pit of 0.9 × 0.9 × 0.3 m, 2.5 / 20 Ω·m | Detailed model | default | −2.5 % / −4.0 % |
+| The same with 300 Ω·m, worse than the soil of 100 Ω·m | Detailed model | default | +9.6 % |
+| 0.6 m plate through two layers, 100 / 500 and 500 / 100 Ω·m | Detailed model | default | +0.5 % / +0.6 % |
+| 1 m cube of almost perfect backfill | Published capacitance of a cube | default | −0.4 % |
+
+The detailed model is in [pit_model.py](pit_model.py). It takes the pit and the soil as two regions and solves for the current through each piece of the sides of the pit. `Network` uses one resistance for the whole backfill instead. For uniform soil the sign of the difference is always the same: too low for a good backfill, too high for a bad one. The detailed model itself is up to about 2 % too high for a very good backfill.
 
 #### Line elements (`lines=True`)
 

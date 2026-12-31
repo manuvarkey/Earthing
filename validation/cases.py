@@ -1189,6 +1189,15 @@ def _backfill_resistance(rho_shell, diameter):
     return n.V[0]
 
 
+def _plate_resistance(pit, depth, soil, rho_backfill):
+    n = e.Network(soil[0], 1, *soil[1:])
+    backfill = {} if rho_backfill is None else dict(backfill_rho=rho_backfill, backfill_size=pit)
+    n.add_plate([0, 0, -depth], 0.6, 0.6, n_cap=[0, 1, 0], **backfill)
+    n.generate_model()
+    n.solve_model()
+    return n.V[0]
+
+
 def _annex_h_worst_touch(with_rods, two_layers=False):
     """Highest touch voltage in the corner mesh, on a grid of 0.2 m"""
     points = [0.2 * i for i in range(1, 70)]
@@ -1601,6 +1610,33 @@ def _numerical_cases() -> List[Case]:
             (rho_shell * log(diameter / 0.016) + 100 * (log(8 * 3 / diameter) - 1)) / (2 * pi * 3),
             "ohm", rtol=0.02, kind=NUMERICAL,
             note="Both leave out the ends of the shell, so this does not check their effect."))
+
+    # Plate in a pit with backfill, against the detailed model in pit_model.py
+    plate = "Detailed model, validation/pit_model.py"
+    for name, pit, depth, soil, results in (
+        ("deep", (0.9, 0.9, 0.3), 1.5, (100,), {2.5: 21.46, 20: 25.16, 50: 30.72, 300: 69.35}),
+        ("shallow", (0.9, 0.9, 0.3), 0.45, (100,), {2.5: 27.18, 20: 31.10, 300: 76.08}),
+        ("to-ground", (0.9, 2.1, 0.9), 1.05, (100,), {2.5: 14.82, 20: 20.08, 300: 86.14}),
+        ("large-pit", (1.8, 1.8, 1.2), 2.0, (100,), {2.5: 10.58, 20: 15.72, 300: 93.94}),
+        ("lower-layer", (0.9, 0.9, 0.3), 1.6, (500, 100, 1.0), {2.5: 24.29, 20: 28.02}),
+        ("both-layers-1", (0.9, 0.9, 0.3), 1.6, (100, 500, 1.6), {None: 71.42, 2.5: 42.58, 20: 47.34}),
+        ("both-layers-2", (0.9, 0.9, 0.3), 1.6, (500, 100, 1.6), {None: 61.07, 2.5: 32.07, 20: 37.00}),
+    ):
+        for rho, value in results.items():
+            better = rho is None or rho < 100
+            cases.append(Case(
+                "NUM-plate-{}-{}".format(name, "none" if rho is None else "{:g}ohm.m".format(rho)),
+                plate, "Plate of 0.6 m x 0.6 m",
+                "Pit {} m, depth {} m, soil {}, backfill {}".format(pit, depth, soil, rho),
+                "Network.add_plate",
+                (lambda p=pit, d=depth, s=soil, r=rho: _plate_resistance(p, d, s, r)),
+                value, "ohm", rtol=(0.01 if rho is None else 0.06) if better else None, kind=NUMERICAL,
+                note="" if better else "Backfill worse than the soil: the result of Network is too high."))
+    cases.append(Case(
+        "NUM-plate-cube", "Published capacitance of a cube, 0.66068 x 4 pi eps a", "-",
+        "Plate in a cube of 1 m of almost perfect backfill, deep in the soil", "Network.add_plate",
+        lambda: _plate_resistance((1, 1, 1), 1000, (100,), 1e-6),
+        100 / (4 * pi * 0.66068), "ohm", rtol=0.01, kind=NUMERICAL))
 
     # The same rods with the function for Eq. (58)
     for rho_shell, diameter in ((60, 0.25), (2.5, 0.15)):
