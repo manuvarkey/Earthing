@@ -2647,6 +2647,11 @@ class Network:
                                surface above if there is backfill.
                 metal_density: Size of the current divided by the metal surface
                                (A/m2)
+                layer_current, layer_surface, layer_density: The same as current,
+                         surface and density, but for the part in each soil
+                         layer. Arrays with one row for each electrode, and the
+                         columns upper and lower layer. 0 if the electrode is
+                         not in that layer. Uniform soil counts as upper.
                 highest: Highest density of an element (A/m2). Current crowds
                          at ends and edges, so this value depends on the 
                          element size. For information only.
@@ -2656,9 +2661,11 @@ class Network:
             
         mesh = self.get_mesh()
         element_density = np.abs(mesh['current'])/mesh['surface']
+        element_layer = self.soil.layer_of(mesh['loc'][:, 2])
         
         items = ('subnet', 'electrode', 'id', 'current', 'surface', 'density', 
-                 'metal_surface', 'metal_density', 'highest')
+                 'metal_surface', 'metal_density', 'layer_current', 
+                 'layer_surface', 'layer_density', 'highest')
         result = {item: [] for item in items}
         for subnet_no, subnet in enumerate(self.elements):
             for element_no, electrode in enumerate(subnet):
@@ -2678,6 +2685,15 @@ class Network:
                 metal_surface = electrode.metal_surface()
                 result['metal_surface'].append(metal_surface)
                 result['metal_density'].append(np.abs(current)/metal_surface)
+                
+                # The same for the part in each layer
+                parts = [selected & (element_layer == layer) for layer in ('upper', 'lower')]
+                currents = [np.sum(mesh['current'][part]) for part in parts]
+                surfaces = [np.sum(mesh['surface'][part]) for part in parts]
+                result['layer_current'].append(currents)
+                result['layer_surface'].append(surfaces)
+                result['layer_density'].append([np.abs(I)/A if A > 0 else 0 
+                                                for I, A in zip(currents, surfaces)])
                 result['highest'].append(np.max(element_density[selected]) if found else 0)
                 
         for item in items:

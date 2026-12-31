@@ -8,7 +8,7 @@ Earlier results change only for strips with elements shorter than about half of 
 
 - `add_plate()` takes backfill: `backfill_rho` and `backfill_size`, the size of the pit. The result is up to 6 % too low, see the user guide.
 - A plate can reach both soil layers if one of its sides is horizontal.
-- `current_density()` also gives the surface of the metal and the density there (`metal_surface`, `metal_density`).
+- `current_density()` also gives the surface of the metal and the density there (`metal_surface`, `metal_density`), and the current, surface and density of the part in each soil layer (`layer_current`, `layer_surface`, `layer_density`).
 - Inside the electrode classes, helper methods such as `distance_to` and `add_elements` are now private and start with an underscore. They were not documented.
 
 ## 3.1.0 - 2026-12-31

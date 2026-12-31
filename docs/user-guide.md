@@ -318,6 +318,27 @@ for name, density in zip(result["id"], result["density"]):
 
 The permissible touch voltage is given by `e_touch_50` and `e_touch_70` (IEEE 80), `touch_limit_ts4124` (ENA TS 41-24) and `touch_limit_is3043` (IS 3043:2026, IS/IEC 61936-1).
 
+In soil with two layers, compare each part of an electrode with the limit for its own layer:
+
+```python
+from earthing import Network, max_current_density
+
+network = Network(rho=1000.0, Ig=50.0, rho_lower=100.0, layer_depth=3.14)
+network.add_rod((0.0, 0.0, -0.5), 0.01, 3.0, id="rod")
+network.generate_model()
+network.solve_model()
+
+limits = [max_current_density(rho=rho, t=1.0) for rho in (1000.0, 100.0)]
+result = network.current_density()
+for name, densities in zip(result["id"], result["layer_density"]):
+    for layer, density, limit in zip(("upper", "lower"), densities, limits):
+        print(name, layer, round(density), "A/m2", "OK" if density <= limit else "too high")
+```
+
+Here only 0.36 m of the rod is in the lower layer, but it carries most of the current and is above its limit. The average over the whole rod does not show this. The standards give their limit for a whole electrode, so this check is stricter than they ask for.
+
+With backfill, `density` is the value where the soil starts. `metal_density` is the value at the metal inside it.
+
 ### Check an electrode in concrete
 
 A very high current can turn the moisture in the concrete into steam and split it. `max_current_concrete()` gives the highest current by IEEE 80. It needs the resistance of the electrode alone:
@@ -334,8 +355,6 @@ print(max_current_concrete(rho=100.0, R=R, conductivity=1.0, temp_rise=60.0))  #
 Compare it with the current of the rod from `current_density()`. The two results differ a lot; the [API reference](api-reference.md) explains why. Treat the check as a guide.
 
 ### Round conductors
-
-With backfill, `density` is the value where the soil starts. `metal_density` is the value at the metal inside it.
 
 Set `is_round=True` for round conductors. Without it, the surface of a flat strip is used, and the density comes out 21 % too low.
 

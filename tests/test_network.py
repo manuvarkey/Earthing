@@ -1041,3 +1041,28 @@ def test_very_small_elements_of_a_strip():
 
     results = [resistance(size) for size in (.05, .02, .01)]
     assert results[0] > results[1] > results[2] > .99*results[0]
+
+
+def test_current_density_in_each_layer():
+    network = library.Network(1000, 50, 100, 3.14)
+    network.add_rod([0, 0, -.5], .01, 3, id='both')
+    network.add_strip([5, 0, -.5], [9, 0, -.5], .04, id='upper')
+    network.add_rod([0, 5, -4], .01, 3, id='lower', backfill_rho=5, backfill_radius=.1)
+    network.generate_model()
+    network.solve_model()
+    data = network.current_density()
+    assert data['layer_current'].shape == (3, 2)
+    assert data['layer_current'].sum(axis=1) == pytest.approx(data['current'])
+    assert data['layer_surface'].sum(axis=1) == pytest.approx(data['surface'])
+    # The rod goes from 0.5 to 3.5 m, so 0.36 m of it are in the lower layer
+    assert data['layer_surface'][0] == pytest.approx([2*np.pi*.01*2.64, 2*np.pi*.01*.36])
+    assert data['layer_density'][0] == pytest.approx(data['layer_current'][0]/data['layer_surface'][0])
+    assert data['layer_density'][0, 1] > data['density'][0] > data['layer_density'][0, 0]
+    # Electrodes which are in one layer only
+    assert data['layer_density'][1] == pytest.approx([data['density'][1], 0])
+    assert data['layer_density'][2] == pytest.approx([0, data['density'][2]])
+
+
+def test_current_density_in_uniform_soil_counts_as_upper():
+    data = _line_model(lambda n: n.add_rod([0, 0, 0], .008, 3), .3).current_density()
+    assert data['layer_density'] == pytest.approx(np.array([[data['density'][0], 0]]))
