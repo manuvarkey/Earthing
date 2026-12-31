@@ -32,7 +32,7 @@ A Python library for the design of earthing (grounding) systems of electrical su
 python3 -m pip install earthing
 ```
 
-Needs Python 3.6 or newer, NumPy and Matplotlib. A program that does not use the plots can [leave out Matplotlib](https://github.com/manuvarkey/Earthing/blob/main/docs/user-guide.md#1-install).
+Needs Python 3.6 or newer, NumPy and Matplotlib. A program that does not use the plots can [leave out Matplotlib](https://github.com/manuvarkey/Earthing/blob/main/docs/user-guide.md#1-installation).
 
 > **Updating from version 2?** Some defaults changed in 3.0, so the same program can give different results. See the [changelog](https://github.com/manuvarkey/Earthing/blob/main/CHANGELOG.md#300---2026-12-30).
 
