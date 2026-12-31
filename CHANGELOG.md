@@ -4,11 +4,12 @@ The full notes of each version are on the [releases page](https://github.com/man
 
 ## 3.2.0
 
-No earlier result changes.
+Earlier results change only for strips with elements shorter than about half of their width: half of these elements were left out by mistake. The resistance of a 2 m strip with elements of 10 mm is now 43.7 instead of 44.0 ohm.
 
 - `add_plate()` takes backfill: `backfill_rho` and `backfill_size`, the size of the pit. The result is up to 6 % too low, see the user guide.
 - A plate can reach both soil layers if one of its sides is horizontal.
 - `current_density()` also gives the surface of the metal and the density there (`metal_surface`, `metal_density`).
+- Inside the electrode classes, helper methods such as `distance_to` and `add_elements` are now private and start with an underscore. They were not documented.
 
 ## 3.1.0 - 2026-12-31
 

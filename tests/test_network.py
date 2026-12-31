@@ -1000,9 +1000,10 @@ def test_electrodes_in_the_pit_of_a_plate():
     touch = network.touch_voltage_map(np.array([.46, 1, 2]), np.array([0]))[0]
     assert 0 < touch[0] < touch[1] < touch[2] < alone
     network.add_subnet(0)
-    network.add_rod([.2, .2, -.8], .008, .5)
-    with pytest.raises(ValueError):
+    network.add_rod([.2, .2, -.8], .008, .5, id='rod')
+    with pytest.raises(library.ElectrodesTouchError) as error:
         network.generate_model()
+    assert error.value.ids == ('plate', 'rod')
 
 
 def test_metal_surface_of_strips_and_rods():
@@ -1026,3 +1027,17 @@ def test_wrong_backfill_of_a_plate():
                   {'backfill_rho': 5, 'backfill_size': (1, 4, 1)}):
         with pytest.raises(ValueError):
             _plate_resistance(**wrong)
+
+
+def test_very_small_elements_of_a_strip():
+    # No element is left out, also if they are much shorter than the width
+    def resistance(size):
+        network = library.Network(100, 1)
+        network.add_strip([0, 0, -.5], [2, 0, -.5], .05, size=size)
+        network.generate_model()
+        assert len(network.discrete_elements) == round(2/size)
+        network.solve_model()
+        return network.V[0]
+
+    results = [resistance(size) for size in (.05, .02, .01)]
+    assert results[0] > results[1] > results[2] > .99*results[0]
