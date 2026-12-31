@@ -794,8 +794,9 @@ def test_two_layers_errors():
     for soil in (library.Soil(100), library.Soil(100, 500, 2)):
         with pytest.raises(ValueError):
             soil.images(source_layer='upper', point_layer='Lower')
+    # A plate which reaches both layers must have one horizontal side
     network = library.Network(100, 1, 500, 1.5)
-    network.add_plate([0, 0, -1.5], 1, 1)
+    network.add_plate([0, 0, -1.5], 1, 1, n_cap=[0, 1, 0], h_cap=[1, 0, 1])
     with pytest.raises(ValueError):
         network.generate_model()
     network = library.Network(100, 1, 500, 2.5)
@@ -927,3 +928,101 @@ def test_without_matplotlib():
         else:
             raise AssertionError('no message')"""
     subprocess.run([sys.executable, '-c', code], check=True, cwd=_REPO_ROOT)
+
+
+def _plate_resistance(soil=(100, 1), loc=(0, 0, -1.5), **plate):
+    network = library.Network(*soil)
+    network.add_plate(loc, .6, .6, **plate)
+    network.generate_model()
+    network.solve_model()
+    return network.V[0]
+
+
+def test_plate_through_both_layers():
+    # The position of the boundary must not matter if both layers are the same
+    whole = _plate_resistance()
+    for depth in (1.25, 1.5, 1.7999):
+        assert _plate_resistance((100, 1, 100.001, depth)) == pytest.approx(whole, rel=.005)
+    # The result changes smoothly while the boundary moves across the plate
+    results = [_plate_resistance((100, 1, 500, depth)) for depth in np.linspace(1.1, 1.9, 17)]
+    assert np.all(np.diff(results) < 0)
+    # Lying plates and plates turned about the vertical axis
+    flat = _plate_resistance((100, 1, 500, 1.5), n_cap=[0, 0, 1], h_cap=[1, 0, 0])
+    assert flat > _plate_resistance(n_cap=[0, 0, 1], h_cap=[1, 0, 0])
+    assert (_plate_resistance((100, 1, 500, 1.5), n_cap=[1, 1, 0])
+            == pytest.approx(_plate_resistance((100, 1, 500, 1.5)), rel=1e-6))
+
+
+@pytest.mark.parametrize('pit, depth', [((.9, .9, .3), 1.5), ((.9, .9, .3), .45), ((.9, 2, .9), 1)])
+def test_plate_with_backfill(pit, depth):
+    def resistance(rho):
+        return _plate_resistance(loc=(0, 0, -depth), backfill_rho=rho, backfill_size=pit)
+
+    # Backfill like the soil changes nothing. This also holds if the pit reaches the ground
+    bare = _plate_resistance(loc=(0, 0, -depth))
+    assert resistance(100) == pytest.approx(bare, rel=.005)
+    assert resistance(2.5) < resistance(20) < bare < resistance(300)
+
+
+def test_plate_with_almost_perfect_backfill():
+    # The pit is then like a block of metal. A cube of 1 m has the resistance
+    # rho/(4*pi*0.66068) deep in the soil
+    result = _plate_resistance(loc=(0, 0, -1000), backfill_rho=1e-6, backfill_size=(1, 1, 1))
+    assert result == pytest.approx(100/(4*np.pi*.66068), rel=.01)
+
+
+def test_turned_plate_with_backfill():
+    pit = {'backfill_rho': 5, 'backfill_size': (.9, 1.2, .3)}
+    straight = _plate_resistance(**pit)
+    assert _plate_resistance(n_cap=[1, 2, 0], **pit) == pytest.approx(straight, rel=1e-6)
+    # Both layers in the pit
+    assert straight < _plate_resistance((100, 1, 500, 1.5), **pit) < 5*straight
+
+
+def test_electrodes_in_the_pit_of_a_plate():
+    network = library.Network(100, 10)
+    network.add_plate([0, 0, -1], .6, .6, id='plate', backfill_rho=5, backfill_size=(.9, 2, .9))
+    network.generate_model()
+    network.solve_model()
+    alone = network.V[0]
+    # The strip from the plate to the ground is inside the pit, so it adds nothing
+    network.add_strip([0, 0, -1], [0, 0, 0], .05, id='riser')
+    network.generate_model()
+    network.solve_model()
+    assert network.V[0] == pytest.approx(alone)
+    data = network.current_density()
+    assert data['current'] == pytest.approx([10, 0])
+    # Five sides of the pit, as the top is at the ground, and both faces of the plate
+    assert data['surface'][0] == pytest.approx(4*.9*2 + .9*.9)
+    assert data['metal_surface'][0] == pytest.approx(2*.6*.6)
+    assert data['metal_density'][0] == pytest.approx(10/.72)
+    # The ground next to the pit has a lower voltage than the plate
+    touch = network.touch_voltage_map(np.array([.46, 1, 2]), np.array([0]))[0]
+    assert 0 < touch[0] < touch[1] < touch[2] < alone
+    network.add_subnet(0)
+    network.add_rod([.2, .2, -.8], .008, .5)
+    with pytest.raises(ValueError):
+        network.generate_model()
+
+
+def test_metal_surface_of_strips_and_rods():
+    network = library.Network(100, 1)
+    network.add_strip([0, 0, -.5], [5, 0, -.5], .04)
+    network.add_strip([0, 5, -.5], [5, 5, -.5], .04, is_round=True)
+    network.add_rod([0, 10, -.5], .01, 3)
+    network.generate_model()
+    network.solve_model()
+    data = network.current_density()
+    assert data['metal_surface'] == pytest.approx(data['surface'])
+    assert data['metal_density'] == pytest.approx(data['density'])
+
+
+def test_wrong_backfill_of_a_plate():
+    for wrong in ({'backfill_rho': 5}, {'backfill_size': (1, 1, 1)},
+                  {'backfill_rho': 0, 'backfill_size': (1, 1, 1)},
+                  {'backfill_rho': 5, 'backfill_size': .3},
+                  {'backfill_rho': 5, 'backfill_size': (1, 1)},
+                  {'backfill_rho': 5, 'backfill_size': (.5, 1, 1)},
+                  {'backfill_rho': 5, 'backfill_size': (1, 4, 1)}):
+        with pytest.raises(ValueError):
+            _plate_resistance(**wrong)

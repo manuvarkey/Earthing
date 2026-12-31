@@ -1555,7 +1555,10 @@ class NetworkElement:
         self.extent = None  # Length to which min_pieces applies
         self.layer_depth = None  # Depth of the upper soil layer, if any
         self.backfill_rho = None  # Resistivity of the backfill, if any
-        self.backfill_radius = None
+        self.backfill_radius = None  # For strips and rods
+        self.backfill_size = None  # For plates
+        self.is_apart = False  # True: No element lies on top of another one of
+                               # this electrode, so do not check for it
         self.is_round = False  # True: strip which stands for a round conductor
         
     def get_size(self, size, min_pieces=None, lines=False):
@@ -1590,6 +1593,10 @@ class NetworkElement:
             as 2.9999999999999996.
         """
         return max(1, int(round(length/size, 9)))
+        
+    def metal_surface(self):
+        """ Surface of the metal, without ends and edges (m2) """
+        pass
         
     def outline(self):
         """ Points which are joined by lines to draw the electrode
@@ -1635,31 +1642,198 @@ class NetworkElementPlate(NetworkElement):
         return np.array([corner, corner + width, corner + width + height,
                          corner + height, corner])
         
+    def metal_surface(self):
+        """ Surface of the metal (m2). Both faces of the plate """
+        return 2*self.w*self.h
+        
+    def set_backfill(self, rho, size):
+        """ Place the plate in the middle of a pit filled with another material
+        
+            rho: Resistivity of the backfill material (ohm-m). None: no backfill
+            size: Size of the filled part of the pit (m), in the directions of
+                  the plate: (along the width, along the height, thickness)
+        """
+        if rho is None and size is None:
+            return
+        if rho is None or size is None:
+            raise ValueError('backfill_rho and backfill_size are both required')
+        if rho <= 0:
+            raise ValueError('backfill_rho must be positive')
+        if np.shape(size) != (3,):
+            raise ValueError('backfill_size must be (width, height, thickness)')
+        if size[0] < self.w or size[1] < self.h or size[2] <= 0:
+            raise ValueError('The backfill must be larger than the plate')
+        self.backfill_rho = rho
+        self.backfill_size = tuple(size)
+        self.extent = min(size[0], size[1])
+        
+        # The highest corner of the pit cannot be above the ground
+        axes = (self.w_cap, self.h_cap, self.n_cap)
+        reach = sum(abs(length*axis[2])/2 for length, axis in zip(size, axes))
+        if self.loc[2] + reach > 1e-6:
+            raise ValueError('The backfill of a plate must not be above the ground')
+            
+    def is_inside_backfill(self, points):
+        """ Find the points which are inside the pit
+        
+            points: Coordinates of the points (n x 3)
+            Returns: True or False for each point. Points on the wall are outside
+        """
+        if self.backfill_size is None:
+            return np.zeros(len(points), dtype=bool)
+        inside = np.ones(len(points), dtype=bool)
+        for length, axis in zip(self.backfill_size, (self.w_cap, self.h_cap, self.n_cap)):
+            inside &= np.abs((points - self.loc) @ axis) < length/2 - 1e-6
+        return inside
+        
     def discretise(self, size, lines=False):
         # Plates are always divided into circular plates, also if lines is True
         NetworkElement.discretise(self)
-        if self.layer_depth is not None:
-            # Height of the centre of the plate above the place where the layers
-            # meet, and height of the plate above its centre
-            h_centre = self.loc[2] + self.layer_depth
-            h_plate = abs(self.h/2*self.h_cap[2]) + abs(self.w/2*self.w_cap[2])
-            if abs(h_centre) < h_plate:
-                raise ValueError('A plate must be completely in one soil layer')
-        # Number of elements in half of the width and half of the height
-        nw = self.no_of_divisions(self.w/2, size)
-        nh = self.no_of_divisions(self.h/2, size)
-        # Vectors along the width and height of one element
-        delta_w = self.w/(2*nw) * self.w_cap
-        delta_h = self.h/(2*nh) * self.h_cap
-        area = self.w/nw * self.h/nh / 4
-        # Add elements on both sides of the centre of the plate
-        for i in range(-nw, nw):
-            for j in range(-nh, nh):
-                loc = (self.loc + delta_w/2 + delta_h/2) + delta_w*i + delta_h*j
-                element = DiscreteElementPlate(loc, self.rho, area, self.n_cap)
+        width = self.w*self.w_cap
+        height = self.h*self.h_cap
+        if self.backfill_size is not None:
+            self.elements = self.get_pit_elements(size)
+            return
+        parts = self.split_at_layer(self.loc, width, height)
+        if len(parts) == 1:
+            # An even number of elements along both sides
+            nw = 2*self.no_of_divisions(self.w/2, size)
+            nh = 2*self.no_of_divisions(self.h/2, size)
+            self.elements = self.divide(self.loc, width, height, self.n_cap, nw, nh)
+        else:
+            self.elements = self.get_face_elements(self.loc, width, height, 
+                                                   self.n_cap, size)
+        for element in self.elements:
+            element.surface = 2*element.area  # Both faces of the plate
+            
+    def split_at_layer(self, centre, width, height):
+        """ Divide a flat rectangle where it passes into the lower soil layer
+            Each element is then completely in one of the layers.
+        
+            centre: Coordinates of the centre
+            width, height: Vectors along the sides, with the length of the sides
+            Returns: List with (centre, width, height) of each part
+        """
+        if self.layer_depth is None:
+            return [(centre, width, height)]
+        # Height of the centre above the place where the layers meet, and height
+        # of the highest corner above the centre
+        h_centre = centre[2] + self.layer_depth
+        h_corner = abs(width[2])/2 + abs(height[2])/2
+        if abs(h_centre) >= h_corner - 1e-6:
+            return [(centre, width, height)]
+            
+        # One side must be horizontal. The other one is then cut in two pieces,
+        # and both parts are rectangles again.
+        if abs(width[2]) < 1e-6:
+            side = height
+        elif abs(height[2]) < 1e-6:
+            side = width
+        else:
+            raise ValueError('A plate or pit which reaches both soil layers must '
+                             'have one horizontal side')
+        # Part of the side, from its start, to the place where the layers meet
+        part = 1/2 - h_centre/side[2]
+        parts = []
+        for length, middle in ((part, part/2), (1 - part, (1 + part)/2)):
+            new_centre = centre + side*(middle - 1/2)
+            if side is height:
+                parts.append((new_centre, width, height*length))
+            else:
+                parts.append((new_centre, width*length, height))
+        return parts
+        
+    def divide(self, centre, width, height, normal, nw, nh):
+        """ Divide a flat rectangle into nw x nh elements
+            See split_at_layer() for the arguments
+            Returns: List of elements
+        """
+        delta_w = width/nw
+        delta_h = height/nh
+        area = norm(delta_w)*norm(delta_h)
+        elements = []
+        for i in range(nw):
+            for j in range(nh):
+                loc = centre + delta_w*(i + 1/2 - nw/2) + delta_h*(j + 1/2 - nh/2)
+                element = DiscreteElementPlate(loc, self.rho, area, normal)
                 element.sides = (delta_h, delta_w)
-                element.surface = 2*area  # Both faces of the plate
-                self.elements.append(element)
+                elements.append(element)
+        return elements
+        
+    def get_face_elements(self, centre, width, height, normal, size):
+        """ Elements of a flat rectangle, which can reach both soil layers
+            No element is larger than the given size.
+        """
+        self.is_apart = True
+        elements = []
+        for part_centre, part_w, part_h in self.split_at_layer(centre, width, height):
+            nw, nh = [max(1, ceil(round(norm(side)/size, 9))) for side in (part_w, part_h)]
+            elements += self.divide(part_centre, part_w, part_h, normal, nw, nh)
+        return elements
+        
+    def get_pit_elements(self, size):
+        """ Elements of a plate in a pit with backfill
+        
+            The current flows from the plate through the backfill, and then from
+            the sides of the pit into the soil. So the elements are placed on
+            the sides of the pit, and not on the plate. The voltage across the
+            backfill is added to each element.
+            
+            In uniform soil of 1 ohm-m, let Gp be the resistance of the plate, 
+            and Gs that of a solid metal block with the size of the pit. The
+            part of Gp which is inside the pit is then Gp - Gs, and
+            
+                R_backfill = rho_backfill*(Gp - Gs)
+                
+            This is the same way as in IEEE 80-2000 Eq. (60) for a rod. It is
+            exact if the backfill is like the soil, or has a very low 
+            resistivity. In between, the result is up to
+            about 6 % too low. If the backfill is worse than the soil, the 
+            result is too high. See validation/pit_model.py
+        """
+        # Elements must not be larger than the thickness of the pit. Those of 
+        # opposite sides would otherwise be too close to each other.
+        size = min(size, min(self.backfill_size))
+        
+        # Step 1: Resistance of the plate alone
+        plate = self.get_face_elements(self.loc, self.w*self.w_cap, 
+                                       self.h*self.h_cap, self.n_cap, size)
+        G_plate, share = self.solve_in_uniform_soil(plate)
+        
+        # Step 2: Elements on the six sides of the pit
+        W, H, T = [length*axis for length, axis in 
+                   zip(self.backfill_size, (self.w_cap, self.h_cap, self.n_cap))]
+        elements = []
+        for across, side_1, side_2 in ((T, W, H), (W, T, H), (H, T, W)):
+            for vector in (across, -across):
+                elements += self.get_face_elements(self.loc + vector/2, side_1, side_2, 
+                                                   vector/norm(vector), size)
+        # No current leaves through the top of a pit which reaches the ground
+        elements = [element for element in elements if element.loc[2] < -1e-6]
+        G_pit, share = self.solve_in_uniform_soil(elements)
+        
+        # Step 3: Add the resistance of the backfill. An element which takes a 
+        # tenth of the current has ten times the resistance of the whole.
+        R_backfill = self.backfill_rho*max(0, G_plate - G_pit)
+        for element, part in zip(elements, share):
+            element.backfill_resistance = R_backfill/part
+            element.surface = element.area  # Only the outside touches the soil
+            element.exact_depth = 2*element.size
+        return elements
+        
+    def solve_in_uniform_soil(self, elements):
+        """ Resistance of the elements in uniform soil of 1 ohm-m
+        
+            Returns: Resistance (ohm), and the part of the current which each
+                     element gives off
+        """
+        LOC = np.array([element.loc for element in elements])
+        # Potential at all elements when one of them gives off 1 A, together with
+        # its mirror image for the ground surface
+        P = np.array([(element.pot_coeff(LOC) + element.pot_coeff(LOC, mirror=True))
+                      /element.rho for element in elements]).T
+        current = solve(P, np.ones(len(elements)))  # For a voltage of 1 V
+        return 1/np.sum(current), current/np.sum(current)
 
 
 class NetworkElementConductor(NetworkElement):
@@ -1793,6 +1967,10 @@ class NetworkElementStrip(NetworkElementConductor):
         self.line_radius = w/4  # Radius of a round conductor which has the 
                                 # same resistance as a thin strip
         
+    def metal_surface(self):
+        # Both faces, or the round surface of a conductor with the diameter w/2
+        return (pi/2 if self.is_round else 2)*self.w*self.extent
+        
     def add_elements(self, start, end, size, lines):
         """ Add the elements of one part of the electrode """
         length = norm(start - end)
@@ -1827,6 +2005,9 @@ class NetworkElementPipe(NetworkElementConductor):
         self.radius = radius
         self.half_width = radius  # Distance from the axis to the edge
         self.line_radius = radius
+        
+    def metal_surface(self):
+        return 2*pi*self.radius*self.extent
         
     def add_elements(self, start, end, size, lines):
         """ Add the elements of one part of the electrode """
@@ -2023,18 +2204,24 @@ class Network:
             element.extent = min(Lx, Ly)
             
     def add_plate(self, loc, w, h, n_cap=[1,0,0], h_cap=[0,0,1], 
-                  size=None, id=None):
+                  size=None, id=None, backfill_rho=None, backfill_size=None):
         """ Add plate element
         
-            loc: Coordinates of pipe (z coordinate defines the rod top)
+            loc: Coordinates of the centre of the plate
             w: Width of plate
             h: Height of plate
             n_cap: Normal vector perpendicular to plate
             h_cap: Vector in the direction of plate height
             size: Element size for this electrode (default: size of the model)
             id: Name to identify this electrode in results and errors
+            backfill_rho: Resistivity of the material around the plate (ohm-m)
+            backfill_size: Size of the filled part of the pit (m): along the
+                           width, along the height, and thickness. The plate is
+                           in its middle. Other electrodes of the same subnet
+                           are left out where they are inside the pit.
         """
         element = NetworkElementPlate(loc, self.rho, w, h, n_cap, h_cap)
+        element.set_backfill(backfill_rho, backfill_size)
         element.size = size
         element.id = id
         self.elements[-1].append(element)
@@ -2075,6 +2262,11 @@ class Network:
                 discrete_elements += new_elements
                 owners += [(subnet_no, element_no)]*len(new_elements)
                 
+        # Leave out elements inside the backfill of a plate
+        outside = self._find_outside_backfill(discrete_elements, owners)
+        discrete_elements = [discrete_elements[i] for i in outside]
+        owners = [owners[i] for i in outside]
+        
         # Leave out elements which lie on top of another element
         selected = self._find_separate_elements(discrete_elements, owners)
         self.discrete_elements = [discrete_elements[i] for i in selected]
@@ -2117,6 +2309,29 @@ class Network:
                 if distance < limit:
                     raise ElectrodesTouchError(a.id, b.id, loc)
                     
+    def _find_outside_backfill(self, discrete_elements, owners):
+        """ Find the elements which are not inside the backfill of a plate
+        
+            An example is the strip from a plate up to the ground. The current
+            from the plate passes the sides of the pit, and this already stands
+            for all of the metal in the pit. 
+            
+            Returns: Index numbers of the elements to be used
+        """
+        LOC = np.array([element.loc for element in discrete_elements])
+        subnets = np.array([subnet_no for subnet_no, element_no in owners])
+        outside = np.ones(len(discrete_elements), dtype=bool)
+        for subnet_no, subnet in enumerate(self.elements):
+            for electrode in subnet:
+                if electrode.backfill_size is None:
+                    continue
+                inside = electrode.is_inside_backfill(LOC)
+                if np.any(inside & (subnets != subnet_no)):
+                    raise ValueError('An electrode of another subnet is inside '
+                                     'the backfill of a plate')
+                outside &= ~inside
+        return np.flatnonzero(outside)
+        
     def _find_separate_elements(self, discrete_elements, owners):
         """ Find the elements which do not lie on top of another element
         
@@ -2133,6 +2348,7 @@ class Network:
         LOC = np.array([element.loc for element in discrete_elements])
         # Radius of a circle with the area of the element
         radius = np.sqrt([element.area/pi for element in discrete_elements])
+        owner_no = np.array(owners)
         
         # Start with the largest elements, so that the smaller one of two
         # elements is left out
@@ -2142,6 +2358,8 @@ class Network:
             # is within the circle of the other
             distance = np.sqrt(np.sum((LOC - LOC[i])**2, axis=1))
             overlap = selected & (distance < np.minimum(radius, radius[i]))
+            if self._get_electrode(owners[i]).is_apart:
+                overlap &= np.any(owner_no != owner_no[i], axis=1)
             for j in np.flatnonzero(overlap):
                 if owners[i][0] != owners[j][0]:
                     raise ElectrodesTouchError(self._get_electrode(owners[j]).id,
@@ -2278,7 +2496,9 @@ class Network:
                          round conductor. Ends and edges are left out. With
                          backfill it is the outside of the backfill.
                 backfill_radius: Outer radius of the backfill (m). None if there
-                                 is no backfill.
+                                 is no backfill, and for plates.
+                                 
+            The elements of a plate with backfill are on the sides of the pit.
         """
         if not self.discrete_elements:
             raise Exception('No model generated')
@@ -2412,6 +2632,10 @@ class Network:
                 surface: Surface in contact with soil (m2), see get_mesh()
                 density: Size of the current divided by the surface (A/m2).
                          The formulae of the standards are for this average.
+                metal_surface: Surface of the metal (m2). It is less than the
+                               surface above if there is backfill.
+                metal_density: Size of the current divided by the metal surface
+                               (A/m2)
                 highest: Highest density of an element (A/m2). Current crowds
                          at ends and edges, so this value depends on the 
                          element size. For information only.
@@ -2423,7 +2647,7 @@ class Network:
         element_density = np.abs(mesh['current'])/mesh['surface']
         
         items = ('subnet', 'electrode', 'id', 'current', 'surface', 'density', 
-                 'highest')
+                 'metal_surface', 'metal_density', 'highest')
         result = {item: [] for item in items}
         for subnet_no, subnet in enumerate(self.elements):
             for element_no, electrode in enumerate(subnet):
@@ -2440,6 +2664,9 @@ class Network:
                 result['current'].append(current)
                 result['surface'].append(surface)
                 result['density'].append(np.abs(current)/surface if found else 0)
+                metal_surface = electrode.metal_surface()
+                result['metal_surface'].append(metal_surface)
+                result['metal_density'].append(np.abs(current)/metal_surface)
                 result['highest'].append(np.max(element_density[selected]) if found else 0)
                 
         for item in items:

@@ -2,7 +2,15 @@
 
 The full notes of each version are on the [releases page](https://github.com/manuvarkey/Earthing/releases).
 
-## 3.1.0
+## 3.2.0
+
+No earlier result changes.
+
+- `add_plate()` takes backfill: `backfill_rho` and `backfill_size`, the size of the pit. The result is up to 6 % too low, see the user guide.
+- A plate can reach both soil layers if one of its sides is horizontal.
+- `current_density()` also gives the surface of the metal and the density there (`metal_surface`, `metal_density`).
+
+## 3.1.0 - 2026-12-31
 
 No earlier result changes.
 

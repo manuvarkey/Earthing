@@ -215,7 +215,7 @@ network.solve_model()
 
 - Everything else is used as in uniform soil.
 - `plot_geometry_3d()` also shows where the two layers meet, so you can see which electrodes reach the lower layer.
-- Strips and rods may pass through both layers. A plate must be completely in one layer.
+- Strips and rods may pass through both layers. So may a plate, if one of its sides is horizontal.
 - The closed-form functions, such as `resistance_grid`, are for uniform soil only. For two layers there are two quick estimates: `resistance_pipe_two_layer` for one rod, and `resistance_grid_two_layer` for a grid that is roughly square and has no rods. See the API reference for their accuracy.
 - The calculation takes longer than in uniform soil, above all if one layer has a much higher resistivity than the other. For about 1000 elements the model took 1 s with a ratio of 3, and 6 s with a ratio of 100. A ratio of 1000 needs ten times as many images again, so use it for small networks only.
 
@@ -266,8 +266,33 @@ network.generate_model()
 network.solve_model()
 ```
 
+A plate is placed in the middle of a pit. Give the size of the filled part: along the width of the plate, along its height, and the thickness:
+
+```python
+from earthing import Network
+
+network = Network(rho=100.0, Ig=100.0)
+# Standing plate of 600 mm x 600 mm in a pit of 900 mm x 900 mm x 300 mm.
+network.add_plate((0.0, 0.0, -1.5), 0.6, 0.6, id="plate",
+                  backfill_rho=2.5, backfill_size=(0.9, 0.9, 0.3))
+network.generate_model()
+network.solve_model()
+print(network.get_resistance())  # About 21 ohm, and 39 ohm without the backfill
+```
+
+The method for plates is simple, and has been compared with a detailed model for pits from 0.15 to 1.2 m thick, also close to the ground and in two layers:
+
+| Backfill | Result for the resistance |
+| --- | --- |
+| Better than the soil | 1 to 6 % too low |
+| Like the soil | less than 1 % off |
+| 3 times the resistivity of the soil | 3 to 10 % too high |
+
+Allow for this if the result is close to a limit. A strip or pipe from the plate up to the ground can be added as usual. The part of it inside the pit is left out, as it adds nothing there.
+
 - The size of the hole matters more than the material, as long as the material has a much lower resistivity than the soil.
 - Use the resistivity that the material keeps over the years. IEEE 80 warns that bentonite can shrink away from the electrode in very dry soil.
+- Salt and charcoal have no fixed resistivity, and salt is washed out over time. Use a measured value.
 - The effect on a large grid is small.
 
 ### Check the current density of the electrodes
@@ -308,6 +333,8 @@ print(max_current_concrete(rho=100.0, R=R, conductivity=1.0, temp_rise=60.0))  #
 Compare it with the current of the rod from `current_density()`. The two results differ a lot; the [API reference](api-reference.md) explains why. Treat the check as a guide.
 
 ### Round conductors
+
+With backfill, `density` is the value where the soil starts. `metal_density` is the value at the metal inside it.
 
 Set `is_round=True` for round conductors. Without it, the surface of a flat strip is used, and the density comes out 21 % too low.
 
