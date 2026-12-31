@@ -2,7 +2,7 @@
 
 This folder checks the `earthing` package against worked examples, tables and formulas from published earthing standards.
 
-**Current status:** 319 cases, 291 pass, 0 fail, 28 informational. See [report.md](report.md) for every case.
+**Current status:** 325 cases, 294 pass, 0 fail, 31 informational. See [report.md](report.md) for every case.
 
 ## Quick start
 
@@ -63,6 +63,8 @@ Reference values were copied from these documents. Each case in `cases.py` recor
 | Grid resistance | `resistance_grid` | IEEE 80 Eq. (52), Annex B Examples 1–4 |
 | | `resistance_grid_with_rods`, `resistance_grid_schwarz` | IEEE 80 Eqs. (53)–(56) (default); ENA S34 R4–R6 worked examples 6.1.1 and 6.5.1 (`method='S34'`); S34 Figure B.1 factor k for 4–72 rods |
 | Electrode resistance | `resistance_pipe` | ENA S34 R1 worked examples; IEEE 80 Eq. (55) |
+| | `resistance_rod_backfill` | IEEE 80 Eq. (58) |
+| Electrode in concrete | `max_current_concrete` | IEEE 80 Eq. (57), and Figure 26 as read from the printed page. The figure and the equation do not agree with each other for usual soils; the function stays below the lines of the figure |
 | | `resistance_pipe_two_layer` | Chow et al. Table I. Also compared with `Network` in `tests/test_network.py` |
 | | `resistance_grid_two_layer` | The paper has no table for grids without rods. Compared with `Network` in `tests/test_network.py` |
 | | `resistance_plate` | IEEE 142 Table 4-5 (default); ENA S34 R2 and its limits (`method='S34'`) |

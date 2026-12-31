@@ -9,7 +9,8 @@ This reference documents the public names exported by `earthing` (the module's `
 ```python
 from earthing import (
     Network, Soil, apparent_resistivity,
-    resistance_plate, resistance_pipe, resistance_pipe_two_layer, resistance_strip,
+    resistance_plate, resistance_pipe, resistance_pipe_two_layer,
+    resistance_rod_backfill, resistance_strip,
     resistance_grid, resistance_grid_two_layer, resistance_grid_schwarz, resistance_grid_with_rods,
     e_step_50, e_touch_50, e_step_70, e_touch_70,
     e_mesh_step, e_mesh_step_grid,
@@ -18,7 +19,7 @@ from earthing import (
     surface_potential_rod, surface_potential_grid,
     contour_distance, touch_limit_ts4124, step_limit_ts4124,
     touch_limit_is3043, trench_radius,
-    fault_current, max_current_density, current_ratio,
+    fault_current, max_current_density, max_current_concrete, current_ratio,
     resistance_parallel, rectangle,
 )
 ```
@@ -63,6 +64,15 @@ Pipe-electrode resistance calculation (IEEE 80).
 - `rho` (`float`): soil resistivity, ohm-m.
 - `L` (`float`): pipe length, m.
 - `d` (`float`): pipe diameter, m.
+- Returns: resistance, ohms (`float`).
+
+### `resistance_rod_backfill(rho, backfill_rho, L, d, backfill_d)`
+
+Vertical rod in a round shell of concrete or other backfill, IEEE Std 80-2000 Eq. (58): (ρc·ln(Dc/d) + ρ·(ln(8L/Dc) − 1))/(2πL).
+
+- `rho`, `backfill_rho` (`float`): resistivity of the soil and of the backfill, ohm-m.
+- `L`, `d` (`float`): length and diameter of the rod, m.
+- `backfill_d` (`float`): outer diameter of the backfill, m.
 - Returns: resistance, ohms (`float`).
 
 ### `resistance_pipe_two_layer(rho, rho_lower, layer_depth, L, d, h=0)`
@@ -305,6 +315,23 @@ Maximum electrode current density.
   - `'IS3043'`: IS 3043:2018 clause 15.3, 7.57×10³/√(ρt), 0.34 % lower.
   - `'IEEE142'`: IEEE Std 142-2007 Eq. 4.2, I = 1140·d/√(ρt) A per metre of rod (d in mm, ρ in Ω·cm), divided by the rod surface area per metre: 3.63×10⁴/√(ρt) with ρ in Ω·m. It is a limit against "smoking" rods and allows about 4.8 times the S34 current density. IEEE 80 has no formula, only a conservative 200 A/m² for 1 s (clause 12.3).
 - Returns: current density, A/m² (`float`).
+
+### `max_current_concrete(rho, R, conductivity=None, temp_rise=None)`
+
+Highest short-time current of an electrode in concrete, IEEE Std 80-2000 clause 14.6. A higher current can turn the moisture in the concrete into steam and split it.
+
+- `rho` (`float`): soil resistivity, ohm-m.
+- `R` (`float`): resistance of this electrode alone, with its concrete, ohms. See `resistance_rod_backfill`, or use a `Network` with only this electrode.
+- `conductivity` (`float`, optional): thermal conductivity of the soil, W/(m·°C).
+- `temp_rise` (`float`, optional): rise from the soil temperature to the highest temperature at which the moisture does not evaporate suddenly, °C.
+- Returns: current, A (`float`).
+
+The standard gives two ways:
+
+- **Figure 26**, used if only `rho` and `R` are given: 36·√ρ/R. The lines of the figure are at 37 to 48·√ρ/R, read from the printed page, so the result is below all of them. The figure is for soil of 10 to 750 ohm-m.
+- **Eq. (57)**, used if `conductivity` and `temp_rise` are given: 1.4·√(2·conductivity·ρ·temp_rise)/R. The standard gives no values for the soil.
+
+**The two do not agree.** For usual soils Eq. (57) gives a half or less of the current of Figure 26. For example, 1 W/(m·°C) and 60 °C give 15·√ρ/R. Use Eq. (57) for the safer value. Neither depends on the duration of the fault. IEEE 80 calls a margin of 20 to 25 % reasonable.
 
 ### `current_ratio(rho, R, C, Un, A, L)`
 

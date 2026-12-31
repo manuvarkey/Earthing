@@ -1602,6 +1602,31 @@ def _numerical_cases() -> List[Case]:
             "ohm", rtol=0.02, kind=NUMERICAL,
             note="Both leave out the ends of the shell, so this does not check their effect."))
 
+    # The same rods with the function for Eq. (58)
+    for rho_shell, diameter in ((60, 0.25), (2.5, 0.15)):
+        cases.append(Case(
+            "IEEE80-Eq58-{}ohm.m".format(rho_shell), IEEE80, "14.6, Eq. (58)",
+            "3 m x 16 mm rod in a {} mm shell of {} ohm-m, rho = 100".format(
+                round(1000 * diameter), rho_shell),
+            "resistance_rod_backfill",
+            (lambda a=rho_shell, b=diameter: e.resistance_rod_backfill(100, a, 3, 0.016, b)),
+            (rho_shell * log(diameter / 0.016) + 100 * (log(8 * 3 / diameter) - 1)) / (2 * pi * 3),
+            "ohm", rtol=1e-9))
+
+    # Highest current of an electrode in concrete
+    cases.append(Case(
+        "IEEE80-Eq57", IEEE80, "14.6, Eq. (57)",
+        "Electrode in concrete: 1 ohm, rho = 100, 1 W/(m degC), 60 degC rise", "max_current_concrete",
+        lambda: e.max_current_concrete(100, 1, conductivity=1, temp_rise=60),
+        1.4 * sqrt(2 * 1 * 100 * 60), "A", rtol=1e-9))
+    for rho, voltage in ((10, 131), (150, 452), (750, 1314)):
+        cases.append(Case(
+            "IEEE80-Fig26-{}ohm.m".format(rho), IEEE80, "14.6, Figure 26",
+            "Electrode in concrete: current x resistance, rho = {}".format(rho),
+            "max_current_concrete", (lambda rho=rho: e.max_current_concrete(rho, 1)), voltage,
+            "V", rtol=None,
+            note="Read from the printed figure. The function stays below all of its lines."))
+
     # Defaults of generate_model(), without any argument
     for name, desc, build, ref, tol in (
         ("rod", "3.6 m rod of 16 mm (ENA S34 R1)", lambda n: n.add_rod([0, 0, 0], 0.008, 3.6),

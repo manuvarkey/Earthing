@@ -2,6 +2,13 @@
 
 The full notes of each version are on the [releases page](https://github.com/manuvarkey/Earthing/releases).
 
+## 3.1.0
+
+No earlier result changes.
+
+- `max_current_concrete()`: highest current of an electrode in concrete before the concrete can split (IEEE 80-2000 clause 14.6).
+- `resistance_rod_backfill()`: resistance of a rod in concrete or other backfill (IEEE 80-2000 Eq. 58).
+
 ## 3.0.1
 
 Documentation only. The calculations are the same as in 3.0.0.

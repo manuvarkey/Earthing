@@ -886,3 +886,24 @@ def test_measurements_in_uniform_soil_and_errors():
                    ([1, 2, 3], [100, 90, 0]), ([0, 2, 3], [100, 90, 80])):
         with pytest.raises(ValueError):
             library.Soil.from_measurements(a, rho)
+
+
+def test_rod_in_concrete():
+    # Without a shell, or if the shell is like the soil, it is a plain rod
+    bare = library.resistance_pipe(100, 3, .02)
+    assert library.resistance_rod_backfill(100, 90, 3, .02, .02) == pytest.approx(bare)
+    assert library.resistance_rod_backfill(100, 100, 3, .02, .15) == pytest.approx(bare)
+    with pytest.raises(ValueError):
+        library.resistance_rod_backfill(100, 90, 3, .02, .01)
+
+
+def test_current_of_an_electrode_in_concrete():
+    # Current x resistance at the lower end of each line of IEEE 80 Figure 26
+    lines = {10: 131, 25: 207, 50: 311, 150: 452, 200: 588, 300: 806, 500: 1054, 750: 1314}
+    for rho, voltage in lines.items():
+        assert .7*voltage < library.max_current_concrete(rho, 1) < voltage
+    # Eq. (57), and half of the current for twice the resistance
+    assert library.max_current_concrete(100, 1, conductivity=.5, temp_rise=64) == pytest.approx(112)
+    assert library.max_current_concrete(100, 2, .5, 64) == pytest.approx(56)
+    with pytest.raises(ValueError):
+        library.max_current_concrete(100, 1, conductivity=1)

@@ -32,7 +32,8 @@ from numpy.linalg import norm, solve
 
 __all__ = ["Network", "Soil", "apparent_resistivity",
            "resistance_plate", "resistance_pipe", 
-           "resistance_pipe_two_layer", "resistance_strip",
+           "resistance_pipe_two_layer", "resistance_rod_backfill",
+           "resistance_strip",
            "resistance_grid", "resistance_grid_two_layer",
            "resistance_grid_schwarz",
            "resistance_grid_with_rods",
@@ -43,7 +44,8 @@ __all__ = ["Network", "Soil", "apparent_resistivity",
            "surface_potential_rod", "surface_potential_grid",
            "contour_distance", "touch_limit_ts4124", "step_limit_ts4124",
            "touch_limit_is3043", "trench_radius",
-           "fault_current", "max_current_density", "current_ratio",
+           "fault_current", "max_current_density",
+           "max_current_concrete", "current_ratio",
            "resistance_parallel", "rectangle", "points_in_polygon"]
 
 # Limit visibility of modules to __all__
@@ -118,6 +120,23 @@ def resistance_pipe(rho, L, d):
         d: dia of pipe (m)
     """
     return rho/(2*pi*L)*(log(8*L/d) - 1)
+
+def resistance_rod_backfill(rho, backfill_rho, L, d, backfill_d):
+    """ Resistance of a vertical rod in a round shell of concrete or other
+        backfill, as per IEEE 80-2000 Eq. (58)
+    
+        rho: resistivity of the soil (ohm-m)
+        backfill_rho: resistivity of the backfill (ohm-m)
+        L: length of rod (m)
+        d: dia of rod (m)
+        backfill_d: outer dia of the backfill (m)
+    """
+    if backfill_d < d:
+        raise ValueError('backfill_d must not be less than the dia of the rod')
+    # Resistance from the rod to the outside of the backfill, and from there on 
+    # the resistance of a thicker rod
+    R_backfill = backfill_rho/(2*pi*L)*log(backfill_d/d)
+    return R_backfill + resistance_pipe(rho=rho, L=L, d=backfill_d)
 
 def resistance_pipe_two_layer(rho, rho_lower, layer_depth, L, d, h=0):
     """ Resistance of a vertical rod or pipe in soil with two layers
@@ -794,6 +813,40 @@ def max_current_density(rho, t, method='S34'):
     elif method == 'S34':
         return 1e3*sqrt(57.7/(rho*t))
     raise ValueError("method must be 'IEEE142', 'S34' or 'IS3043'")
+
+def max_current_concrete(rho, R, conductivity=None, temp_rise=None):
+    """ Highest short time current of an electrode in concrete
+    
+        A higher current can turn the moisture in the concrete into steam and
+        split it. IEEE 80-2000 clause 14.6 gives two ways to find the current:
+        
+            Figure 26: Used if only rho and R are given. The voltage I*R read
+                       from its lines is 37 to 48 times sqrt(rho). 36 is used
+                       here, so that the result is below all lines. The figure
+                       is for soil of 10 to 750 ohm-m.
+            Eq. (57):  Used if conductivity and temp_rise are given.
+                       I = 1.4/R * sqrt(2*conductivity*rho*temp_rise)
+                       
+        The two do not agree. For usual soils Eq. (57) gives a half or less of
+        the current of Figure 26, so it is the safer one. 
+        
+        The time of the fault is not part of either. IEEE 80 calls a margin of
+        20 to 25 % below this current reasonable.
+    
+        rho: resistivity of the soil (ohm-m)
+        R: resistance of this electrode alone, with its concrete (ohm)
+        conductivity: Thermal conductivity of the soil (W/(m degC))
+        temp_rise: Rise from the soil temperature to the highest temperature at 
+                   which the moisture does not evaporate suddenly (degC)
+        return (A)
+    """
+    if (conductivity is None) != (temp_rise is None):
+        raise ValueError('conductivity and temp_rise are both required')
+    if conductivity is None:
+        voltage = 36*sqrt(rho)
+    else:
+        voltage = 1.4*sqrt(2*conductivity*rho*temp_rise)
+    return voltage/R
 
 def current_ratio(rho, R, C, Un, A, L):
     """ Current ratio by C factor method as per ENA EREC S34

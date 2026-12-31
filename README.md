@@ -115,7 +115,7 @@ Example notebooks:
 | Permissible voltages | IEEE 80, ENA TS 41-24, IS 3043:2026 |
 | Electrode current density | ENA EREC S34, IS 3043, IEEE 142 |
 
-The package is checked with 319 cases from these standards and published results. The numerical calculation agrees with the program CDEGS within 2 % for the resistance and touch voltage of the three grids of IEEE 80-2013 Annex H. The [validation page](https://github.com/manuvarkey/Earthing/blob/main/validation/README.md) lists all cases, and the few differences that are not explained yet.
+The package is checked with 325 cases from these standards and published results. The numerical calculation agrees with the program CDEGS within 2 % for the resistance and touch voltage of the three grids of IEEE 80-2013 Annex H. The [validation page](https://github.com/manuvarkey/Earthing/blob/main/validation/README.md) lists all cases, and the few differences that are not explained yet.
 
 The results are an aid to design. Check the inputs, and have the design reviewed by a competent engineer.
 

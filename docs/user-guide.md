@@ -287,6 +287,23 @@ for name, density in zip(result["id"], result["density"]):
 
 The permissible touch voltage is given by `e_touch_50` and `e_touch_70` (IEEE 80), `touch_limit_ts4124` (ENA TS 41-24) and `touch_limit_is3043` (IS 3043:2026, IS/IEC 61936-1).
 
+### Check an electrode in concrete
+
+A very high current can turn the moisture in the concrete into steam and split it. `max_current_concrete()` gives the highest current by IEEE 80. It needs the resistance of the electrode alone:
+
+```python
+from earthing import max_current_concrete, resistance_rod_backfill
+
+# Rod of 3 m x 20 mm in concrete of 150 mm diameter.
+R = resistance_rod_backfill(rho=100.0, backfill_rho=90.0, L=3.0, d=0.02, backfill_d=0.15)
+print(max_current_concrete(rho=100.0, R=R))  # From Figure 26
+print(max_current_concrete(rho=100.0, R=R, conductivity=1.0, temp_rise=60.0))  # Eq. (57)
+```
+
+Compare it with the current of the rod from `current_density()`. The two results differ a lot; the [API reference](api-reference.md) explains why. Treat the check as a guide.
+
+### Round conductors
+
 Set `is_round=True` for round conductors. Without it, the surface of a flat strip is used, and the density comes out 21 % too low.
 
 ### Multiple current-injection subnets
