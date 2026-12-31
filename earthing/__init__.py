@@ -2345,22 +2345,21 @@ class Network:
         LOC = np.array([element.loc for element in discrete_elements])
         # Radius of a circle with the area of the element
         radius = np.sqrt([element.area/pi for element in discrete_elements])
-        owner_no = np.array(owners)
         
-        def check_subnet(others, i):
-            """ Raise an error if element i shares its place with another subnet """
-            for j in np.flatnonzero(others):
-                if owners[i][0] != owners[j][0]:
-                    raise ElectrodesTouchError(self._get_electrode(owners[j]).id,
-                                               self._get_electrode(owners[i]).id,
-                                               LOC[i])
+        def check_subnet(i, owner):
+            """ Raise an error if element i belongs to another subnet than the
+                electrode with which it shares its place """
+            if owners[i][0] != owner[0]:
+                raise ElectrodesTouchError(self._get_electrode(owner).id,
+                                           self._get_electrode(owners[i]).id,
+                                           LOC[i])
         
         # Case 1: Elements inside another electrode
         outside = np.ones(len(discrete_elements), dtype=bool)
         for owner in sorted(set(owners)):
             inside = self._get_electrode(owner).contains(LOC)
             for i in np.flatnonzero(inside):
-                check_subnet(np.all(owner_no == owner, axis=1), i)
+                check_subnet(i, owner)
             outside &= ~inside
         
         # Case 2: Elements on top of each other. Start with the largest elements,
@@ -2374,9 +2373,10 @@ class Network:
             # are always side by side.
             distance = np.sqrt(np.sum((LOC - LOC[i])**2, axis=1))
             overlap = selected & (distance < np.minimum(radius, radius[i]))
-            overlap &= np.any(owner_no != owner_no[i], axis=1)
-            check_subnet(overlap, i)
-            selected[i] = not np.any(overlap)
+            others = [owners[j] for j in np.flatnonzero(overlap) if owners[j] != owners[i]]
+            for owner in others:
+                check_subnet(i, owner)
+            selected[i] = not others
         return np.flatnonzero(selected)
         
     def _get_electrode(self, owner):
