@@ -8,6 +8,8 @@ No earlier result changes.
 
 - `max_current_concrete()`: highest current of an electrode in concrete before the concrete can split (IEEE 80-2000 clause 14.6).
 - `resistance_rod_backfill()`: resistance of a rod in concrete or other backfill (IEEE 80-2000 Eq. 58).
+- `ElectrodesTouchError` is now part of the public names.
+- The plots give a clear message if Matplotlib is not installed. It is still installed by default; the user guide shows how a program can leave it out.
 
 ## 3.0.1
 

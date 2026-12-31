@@ -14,6 +14,12 @@ python3 -m pip install earthing
 
 The package metadata declares Python 3.6 or newer, NumPy 1.22 or newer, and Matplotlib 3.5 or newer.
 
+Matplotlib is only needed for the plots. A program that does not use them can leave it out, and all calculations still work:
+
+- pip: `python3 -m pip install numpy`, then `python3 -m pip install --no-deps earthing`.
+- pixi: add `matplotlib = { version = "*", env-markers = "sys_platform == 'never'" }` under `[pypi-options.dependency-overrides]`.
+- uv: add `override-dependencies = ["matplotlib ; sys_platform == 'never'"]` under `[tool.uv]`.
+
 Check the installation:
 
 ```python
@@ -438,7 +444,7 @@ The notebooks are useful examples, but review their assumptions and input data b
 - **Solution requested before model generation:** call `generate_model()` before `solve_model()`.
 - **Potential or plotting method reports model not solved:** call `solve_model()` first.
 - **Unexpected or unstable values:** check units, coordinate positions, geometry dimensions, current injections, soil resistivity, and discretisation size. Compare results at more than one discretisation size.
-- **Missing plotting dependency:** install the declared dependencies with `python3 -m pip install -U numpy matplotlib`.
+- **"The plots need Matplotlib":** Matplotlib was left out of this installation. Install it with `python3 -m pip install matplotlib`.
 
 ## 9. API reference
 

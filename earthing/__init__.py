@@ -46,7 +46,8 @@ __all__ = ["Network", "Soil", "apparent_resistivity",
            "touch_limit_is3043", "trench_radius",
            "fault_current", "max_current_density",
            "max_current_concrete", "current_ratio",
-           "resistance_parallel", "rectangle", "points_in_polygon"]
+           "resistance_parallel", "rectangle", "points_in_polygon",
+           "ElectrodesTouchError"]
 
 # Limit visibility of modules to __all__
 def __dir__():
@@ -862,6 +863,15 @@ def current_ratio(rho, R, C, Un, A, L):
 
 # Convinience functions
 
+def _import_pyplot():
+    """ Load Matplotlib. Only the plots need it, so it is not loaded before """
+    try:
+        import matplotlib.pyplot as plt
+    except ImportError as error:
+        raise ImportError('The plots need Matplotlib. Install it with: '
+                          'python3 -m pip install matplotlib') from error
+    return plt
+
 def resistance_parallel(*res):
     """ Return effective of parallel resistances """
     R = 0
@@ -1191,7 +1201,7 @@ class Soil:
                   can be changed or saved first
             Returns: Matplotlib axes of the plot
         """
-        import matplotlib.pyplot as plt
+        plt = _import_pyplot()
         ax = plt.figure().add_subplot()
         
         # Draw the curve a little beyond the measurements on both sides
@@ -2901,7 +2911,7 @@ class Network:
             XX, YY, V = plot_data
         V = _plot_values(V)
             
-        import matplotlib.pyplot as plt
+        plt = _import_pyplot()
         ax = plt.figure().add_subplot()
         
         # Plot surface potential
@@ -2946,7 +2956,7 @@ class Network:
         line = self.voltages_along_line(start, end, subnet=subnet, 
                                         step_size=step_size, spacing=spacing)
         
-        import matplotlib.pyplot as plt
+        plt = _import_pyplot()
         ax = plt.figure().add_subplot()
         # These colours can also be told apart by colour-blind persons
         ax.plot(line['distance'], _plot_values(line['potential']), 
@@ -2991,7 +3001,7 @@ class Network:
            or (normal is True)) and self.X is None:
             raise Exception('Model not solved')
             
-        import matplotlib.pyplot as plt
+        plt = _import_pyplot()
         ax = plt.figure().add_subplot(projection='3d')
         
         if ground:

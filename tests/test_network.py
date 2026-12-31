@@ -907,3 +907,23 @@ def test_current_of_an_electrode_in_concrete():
     assert library.max_current_concrete(100, 2, .5, 64) == pytest.approx(56)
     with pytest.raises(ValueError):
         library.max_current_concrete(100, 1, conductivity=1)
+
+
+def test_without_matplotlib():
+    # None in sys.modules makes Python act as if the package is not installed
+    code = """if True:
+        import sys
+        sys.modules['matplotlib'] = None
+        import earthing
+        network = earthing.Network(100, 1)
+        network.add_rod([0, 0, 0], .008, 3)
+        network.generate_model()
+        network.solve_model()
+        assert network.get_resistance()[0] > 0
+        try:
+            network.plot_geometry_3d()
+        except ImportError as error:
+            assert 'pip install matplotlib' in str(error)
+        else:
+            raise AssertionError('no message')"""
+    subprocess.run([sys.executable, '-c', code], check=True, cwd=_REPO_ROOT)
