@@ -2,6 +2,14 @@
 
 The full notes of each version are on the [releases page](https://github.com/manuvarkey/Earthing/releases).
 
+## 3.3.0
+
+In soil with two layers, results can change by a few thousandths of a percent. Results in uniform soil do not change.
+
+- Faster calculation in soil with two layers. Maps of the surface, touch and step voltage are up to 10 times faster, and large networks are solved up to 3 times faster.
+- `step_voltages()`: step voltages from a map of the potential which is known already.
+- The user guide explains the accuracy of step voltages on a coarse grid, wide strips in short segments, and the current density of very short parts.
+
 ## 3.2.0 - 2026-12-31
 
 Earlier results change only for strips with elements shorter than about half of their width: half of these elements were left out by mistake. The resistance of a 2 m strip with elements of 10 mm is now 43.7 instead of 44.0 ohm.

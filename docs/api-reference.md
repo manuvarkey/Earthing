@@ -367,6 +367,16 @@ Creates a closed rectangular polygon.
 
 Radius of a round backfill with the same area as a rectangular trench, for use as `backfill_radius` of a strip. `width` and `height` are the size of the backfilled part, m. The result is slightly on the safe side.
 
+### `step_voltages(V, spacing, step_size=1)`
+
+Returns the highest voltage between each point of a potential map and the points one step away, in 16 directions. Use it if the potential is known already; `Network.step_voltage_map()` calculates it also.
+
+- `V`: potentials on an even grid, `V[row, column]`, from `surface_potential_map()`.
+- `spacing`: distance between the points, m. Not more than half of the step size; a quarter or less is more accurate.
+- `step_size`: step size, m.
+
+Points less than one step from the edge of the map have no value (`nan`).
+
 ### `points_in_polygon(points, polygon, tol=1e-9)`
 
 Finds which points are inside a polygon or on its edge.

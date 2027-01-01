@@ -337,6 +337,8 @@ for name, densities in zip(result["id"], result["layer_density"]):
 
 Here only 0.36 m of the rod is in the lower layer, but it carries most of the current and is above its limit. The average over the whole rod does not show this. The standards give their limit for a whole electrode, so this check is stricter than they ask for.
 
+If only a very short end of a rod is in the better layer, its density is very high and says little: the limits are averages for a whole electrode. The end face of a rod is not part of its surface, so parts shorter than about the diameter give a value which is far too high.
+
 With backfill, `density` is the value where the soil starts. `metal_density` is the value at the metal inside it.
 
 ### Check an electrode in concrete
@@ -387,6 +389,7 @@ After `generate_model()` and `solve_model()`:
 - `solve_surface_potential(...)` calculates surface potentials on a regular grid.
 - `solve_surface_potential_fast(...)` is a faster version which treats each element as a point.
 - `surface_potential_map(x, y)`, `touch_voltage_map(x, y)` and `step_voltage_map(x, y)` return the values on a grid of points, for use in other programs.
+- `step_voltages(V, spacing)` is a function, not a method of `Network`. It finds the step voltages from a potential map which you have already, so the potential is not calculated again.
 - `voltages_along_line(start, end)` returns the surface potential, touch and step voltage along a straight line.
 - `mesh_voltage(polygon_points, ...)` evaluates mesh voltage in a polygon.
 - `step_voltage(polygon_points, ...)` evaluates step voltage in a polygon.
@@ -463,12 +466,32 @@ This is such a plot for a larger grid, 30 m x 20 m with rods. The line crosses f
 
 ![Voltages along a line](../images/Figure_6.png)
 
+For step voltages, use a spacing of a quarter of the step or less. The length of a step is rounded to whole points of the grid. In a test with a 20 m grid, the result was 4 to 5 % too high for a spacing of half a step, and within 0.5 % for a quarter.
+
+```python
+import numpy as np
+from earthing import Network, step_voltages
+
+network = Network(rho=100.0, Ig=500.0, rho_lower=500.0, layer_depth=2.0)
+network.add_mesh((0.0, 0.0, -0.5), 20.0, 20.0, 5, 5, 0.05)
+network.generate_model()
+network.solve_model()
+
+# The map starts 1 m outside the area, as a step needs a point on both sides.
+x = np.arange(-3.0, 23.01, 0.25)
+V = network.surface_potential_map(x, x)
+touch = abs(network.gpr()[0] - V)
+step = step_voltages(V, spacing=0.25, step_size=1.0)
+print(round(np.nanmax(step)), "V")  # No value (nan) within 1 m of the edge
+```
+
 The touch voltage applies only where a person at that point can reach metal connected to the network. Far from the grid it is high, but there is nothing to touch.
 
 ## 6. Choosing a calculation method
 
 - Use the standalone resistance and safety-limit functions for quick calculations based on their stated equations.
 - Use `Network` when electrode geometry and spatial potential distribution matter.
+- Draw a wide strip as one strip. If it is made of several strips in a row which are shorter than its width, their elements lie on top of each other and some are left out.
 - `generate_model_fast()` and `generate_model()` do the same calculation.
 - `solve_surface_potential_fast()` and the grid functions above treat each element as a point. This is less accurate very close to an electrode. Check such points with `get_point_potential()`.
 - Use mesh and step voltage calculations to investigate local voltage gradients in the selected polygon.

@@ -47,6 +47,7 @@ __all__ = ["Network", "Soil", "apparent_resistivity",
            "fault_current", "max_current_density",
            "max_current_concrete", "current_ratio",
            "resistance_parallel", "rectangle", "points_in_polygon",
+           "step_voltages",
            "ElectrodesTouchError"]
 
 # Limit visibility of modules to __all__
@@ -898,6 +899,69 @@ def trench_radius(width, height):
     """
     return sqrt(width*height/pi)
 
+def step_voltages(V, spacing, step_size=1):
+    """ Step voltages from a map of the surface potential
+        Use this if the potential is known already, for example from the touch
+        voltage. Network.step_voltage_map() calculates the potential also.
+        
+        V: Potentials on an even grid, V[row, column], see 
+           Network.surface_potential_map()
+        spacing: Distance between the points along x and y (m). Not more than 
+                 half of the step size. Use a quarter or less, see below.
+        step_size: Step size (m)
+        Returns: Array with the highest voltage between each point and the points
+                 one step away from it, in 16 directions. Points less than one 
+                 step from the edge of the grid have no value (nan).
+        
+        Each step goes from one grid point to another, so its length is rounded
+        and the voltage is scaled to the step size. This gives an error on a 
+        coarse grid. In a test with a 20 m grid it was 4 to 5 % too high for a 
+        spacing of half a step, and within 0.5 % for a quarter.
+    """
+    V = np.array(V)
+    if spacing > step_size/2*(1 + 1e-9):
+        raise ValueError('The spacing must not be more than half a step')
+    V_step = _get_step_voltages(V, 1/spacing, step_size)
+    
+    # Remove the values near the edge, as there is no point one step away
+    n = int(np.ceil(round(step_size/spacing, 9)))
+    inside = np.zeros(V.shape, dtype=bool)
+    inside[n:-n, n:-n] = True
+    return np.where(inside, V_step, np.nan)
+    
+def _get_step_voltages(V, mesh_no, step_size):
+    """ Find the highest voltage between each grid point and the points one
+        step away from it
+        
+        V: Potentials on a grid, V[row, column]
+        mesh_no: Number of grid points per m
+        step_size: Step size (m)
+        Returns: Array of step voltages. The values less than one step from
+                 the edge of the grid are not valid.
+    """
+    # Compute step voltage array in various directions
+    # Each direction is used forwards and backwards, 16 directions in all
+    directions = np.array([(1,0) , (0,1),
+                           (0.707,0.707), (-0.707, 0.707),
+                           (0.5, 0.866), (-0.5, 0.866),
+                           (0.866, 0.5), (-0.866, 0.5)])
+    step_array = np.round(directions * mesh_no * step_size)
+    V_steps = np.zeros((*V.shape, directions.shape[0]))
+    for slno, shift_values in enumerate(step_array.astype('i')):
+        x_shift, y_shift = shift_values
+        # Shift the grid by one step, so that each point is compared with the
+        # points one step ahead and one step behind
+        # V is indexed [y, x]
+        V0 = np.roll(V, (-y_shift, -x_shift), axis=(0, 1))
+        V1 = np.roll(V, (y_shift, x_shift), axis=(0, 1))
+        # Rounding the shift to whole samples changes the step length
+        # slightly; scale the difference back to step_size.
+        scale = step_size*mesh_no/np.hypot(x_shift, y_shift)
+        V_steps[:,:,slno] = scale*np.maximum(np.absolute(V0-V),
+                                             np.absolute(V1-V))
+        
+    return np.max(V_steps, axis=2)
+    
 def points_in_polygon(points, polygon, tol=1e-9):
     """ Find which points are inside a polygon or on its edge
 
@@ -2959,7 +3023,8 @@ class Network:
         
             x, y: Coordinates of the grid, see surface_potential_map(). The
                   spacing must be equal along x and y, and not more than half
-                  of the step size.
+                  of the step size. A quarter or less is more accurate, see
+                  step_voltages().
             step_size: Step size for step voltage calculation (m)
             progress: Function to report progress, see generate_model()
             Returns: Array of voltages, V[row, column]
@@ -2984,7 +3049,7 @@ class Network:
         V = self.surface_potential_map(x_ext, y_ext, progress)
         
         # Find step voltages and remove the added points
-        V_step = self._get_step_voltages(V, 1/spacing, step_size)
+        V_step = step_voltages(V, spacing, step_size)
         return V_step[n:-n, n:-n]
         
     def voltages_along_line(self, start, end, subnet=0, step_size=1, 
@@ -3031,39 +3096,6 @@ class Network:
         return {'distance': distance, 'x': x, 'y': y, 'potential': potential,
                 'touch': np.abs(self.V[subnet] - potential),
                 'step': np.max(np.abs(V[1:] - potential), axis=0)}
-        
-    def _get_step_voltages(self, V, mesh_no, step_size):
-        """ Find the highest voltage between each grid point and the points one
-            step away from it
-            
-            V: Potentials on a grid, V[row, column]
-            mesh_no: Number of grid points per m
-            step_size: Step size (m)
-            Returns: Array of step voltages. The values less than one step from
-                     the edge of the grid are not valid.
-        """
-        # Compute step voltage array in various directions
-        # Each direction is used forwards and backwards, 16 directions in all
-        directions = np.array([(1,0) , (0,1),
-                               (0.707,0.707), (-0.707, 0.707),
-                               (0.5, 0.866), (-0.5, 0.866),
-                               (0.866, 0.5), (-0.866, 0.5)])
-        step_array = np.round(directions * mesh_no * step_size)
-        V_steps = np.zeros((*V.shape, directions.shape[0]))
-        for slno, shift_values in enumerate(step_array.astype('i')):
-            x_shift, y_shift = shift_values
-            # Shift the grid by one step, so that each point is compared with the
-            # points one step ahead and one step behind
-            # V is indexed [y, x]
-            V0 = np.roll(V, (-y_shift, -x_shift), axis=(0, 1))
-            V1 = np.roll(V, (y_shift, x_shift), axis=(0, 1))
-            # Rounding the shift to whole samples changes the step length
-            # slightly; scale the difference back to step_size.
-            scale = step_size*mesh_no/np.hypot(x_shift, y_shift)
-            V_steps[:,:,slno] = scale*np.maximum(np.absolute(V0-V),
-                                                 np.absolute(V1-V))
-            
-        return np.max(V_steps, axis=2)
         
     def mesh_voltage(self, polygon_points, mesh_no=10, 
                      plot=False, plot_type='fill', levels=10, grid_spacing=1,
@@ -3167,7 +3199,7 @@ class Network:
         flags = points_in_polygon(index_array, polygon_array).reshape((grid[1], grid[0]))
         
         # Compute step voltage array in various directions
-        V_step = self._get_step_voltages(V, mesh_no, step_size)
+        V_step = _get_step_voltages(V, mesh_no, step_size)
         
         # Mask required values
         V_masked = V_step * flags
