@@ -291,6 +291,7 @@ The method for plates is simple, and has been compared with a detailed model for
 
 Allow for this if the result is close to a limit. A strip or pipe from the plate up to the ground can be added as usual. The part of it inside the pit is left out, as it adds nothing there.
 
+- Place a horizontal trench in one soil layer. If the boundary of the layers passes through the trench itself, all of its backfill is counted in the layer of the conductor, and the result is less accurate. Rods and plates are divided at the boundary, together with their backfill.
 - The size of the hole matters more than the material, as long as the material has a much lower resistivity than the soil.
 - Use the resistivity that the material keeps over the years. IEEE 80 warns that bentonite can shrink away from the electrode in very dry soil.
 - Salt and charcoal have no fixed resistivity, and salt is washed out over time. Use a measured value.

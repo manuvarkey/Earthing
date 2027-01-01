@@ -2,7 +2,7 @@
 
 The full notes of each version are on the [releases page](https://github.com/manuvarkey/Earthing/releases).
 
-## 3.3.0
+## 3.3.0 - 2027-01-01
 
 In soil with two layers, results can change by less than 0.01 %. Results in uniform soil do not change.
 
