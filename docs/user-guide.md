@@ -389,7 +389,7 @@ After `generate_model()` and `solve_model()`:
 - `solve_surface_potential(...)` calculates surface potentials on a regular grid.
 - `solve_surface_potential_fast(...)` is a faster version which treats each element as a point.
 - `surface_potential_map(x, y)`, `touch_voltage_map(x, y)` and `step_voltage_map(x, y)` return the values on a grid of points, for use in other programs.
-- `step_voltages(V, spacing)` is a function, not a method of `Network`. It finds the step voltages from a potential map which you have already, so the potential is not calculated again.
+- If you need touch and step voltage, calculate the potential once and pass it to both as `potential`.
 - `voltages_along_line(start, end)` returns the surface potential, touch and step voltage along a straight line.
 - `mesh_voltage(polygon_points, ...)` evaluates mesh voltage in a polygon.
 - `step_voltage(polygon_points, ...)` evaluates step voltage in a polygon.
@@ -470,7 +470,7 @@ For step voltages, use a spacing of a quarter of the step or less. The length of
 
 ```python
 import numpy as np
-from earthing import Network, step_voltages
+from earthing import Network
 
 network = Network(rho=100.0, Ig=500.0, rho_lower=500.0, layer_depth=2.0)
 network.add_mesh((0.0, 0.0, -0.5), 20.0, 20.0, 5, 5, 0.05)
@@ -480,8 +480,8 @@ network.solve_model()
 # The map starts 1 m outside the area, as a step needs a point on both sides.
 x = np.arange(-3.0, 23.01, 0.25)
 V = network.surface_potential_map(x, x)
-touch = abs(network.gpr()[0] - V)
-step = step_voltages(V, spacing=0.25, step_size=1.0)
+touch = network.touch_voltage_map(x, x, potential=V)
+step = network.step_voltage_map(x, x, step_size=1.0, potential=V)
 print(round(np.nanmax(step)), "V")  # No value (nan) within 1 m of the edge
 ```
 

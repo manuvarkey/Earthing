@@ -367,16 +367,6 @@ Creates a closed rectangular polygon.
 
 Radius of a round backfill with the same area as a rectangular trench, for use as `backfill_radius` of a strip. `width` and `height` are the size of the backfilled part, m. The result is slightly on the safe side.
 
-### `step_voltages(V, spacing, step_size=1)`
-
-Returns the highest voltage between each point of a potential map and the points one step away, in 16 directions. Use it if the potential is known already; `Network.step_voltage_map()` calculates it also.
-
-- `V`: potentials on an even grid, `V[row, column]`, from `surface_potential_map()`.
-- `spacing`: distance between the points, m. Not more than half of the step size; a quarter or less is more accurate.
-- `step_size`: step size, m.
-
-Points less than one step from the edge of the map have no value (`nan`).
-
 ### `points_in_polygon(points, polygon, tol=1e-9)`
 
 Finds which points are inside a polygon or on its edge.
@@ -441,7 +431,7 @@ The geometry methods add elements to the current subnet. Call `add_subnet()` bef
 | `touch_voltage_map(x, y, subnet=0, potential=None)` | grid as above; number of the subnet; surface potential, if already calculated | Returns the voltage between the subnet and the ground surface. It is a touch voltage where a person at that point can touch metal connected to the subnet. |
 | `isolated_metal_voltage(points, spacing=0.1)` | corner points (x, y) of the metal, m, with the first one repeated if it is closed; distance between calculation points, m | Estimates the voltage of metal that is not connected to an electrode, as the average surface potential along it. |
 | `isolated_touch_voltage(points, reach=1, spacing=0.1, stand_inside=True)` | corner points as above; distance at which a person can stand, m; distance between calculation points, m; `False` if nobody can stand inside the corner points | Estimates the highest touch voltage at such metal. Returns the location and the voltage. |
-| `step_voltage_map(x, y, step_size=1.0, progress=None)` | grid as above, with equal spacing of not more than half a step; step size, m | Returns the highest voltage between each point and the points one step away, in 16 directions. |
+| `step_voltage_map(x, y, step_size=1.0, progress=None, potential=None)` | grid as above, with equal spacing of not more than half a step; step size, m; surface potential, if already calculated | Returns the highest voltage between each point and the points one step away, in 16 directions. With `potential`, points less than one step from the edge have no value (`nan`). A spacing of a quarter of the step or less is more accurate. |
 | `voltages_along_line(start, end, subnet=0, step_size=1, spacing=0.1, progress=None)` | ends of the line (x, y), m; number of the subnet for the touch voltage; step size, m; largest distance between points, m | Returns the voltages along a straight line on the ground. The result is a dictionary with the items `distance`, `x`, `y`, `potential`, `touch` and `step`. |
 | `mesh_voltage(polygon_points, mesh_no=10, plot=False, plot_type='fill', levels=10, grid_spacing=1, subnet=0)` | polygon vertices; sampling density; plot controls; subnet index | Evaluates the highest mesh voltage within the polygon. |
 | `step_voltage(polygon_points, mesh_no=14, step_size=1, plot=False, plot_type='fill', levels=10, grid_spacing=1)` | polygon vertices; sampling density; step size; plot controls | Evaluates step voltage within the polygon. |

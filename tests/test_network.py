@@ -1086,15 +1086,15 @@ def test_table_of_far_images():
         assert table[::50] == pytest.approx(single, abs=2e-5*np.max(table))
 
 
-def test_step_voltages_from_a_known_potential():
+def test_step_voltage_map_from_a_known_potential():
     network = library.Network(103, 100, 462, 3.14)
     network.add_mesh([0, 0, -.5], 10, 10, 3, 3, .05)
     network.generate_model()
     network.solve_model()
     x = np.arange(-3, 13.01, .25)
-    steps = library.step_voltages(network.surface_potential_map(x, x), .25)
+    steps = network.step_voltage_map(x, x, potential=network.surface_potential_map(x, x))
     # There are 4 points in one step, and points at the edge have no value
     assert np.all(np.isnan(steps[:4])) and np.all(np.isnan(steps[:, -4:]))
     assert steps[4:-4, 4:-4] == pytest.approx(network.step_voltage_map(x[4:-4], x[4:-4]))
     with pytest.raises(ValueError):
-        library.step_voltages(np.zeros((9, 9)), .6)
+        network.step_voltage_map(x, x, potential=np.zeros((9, 9)))
