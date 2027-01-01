@@ -1066,3 +1066,21 @@ def test_current_density_in_each_layer():
 def test_current_density_in_uniform_soil_counts_as_upper():
     data = _line_model(lambda n: n.add_rod([0, 0, 0], .008, 3), .3).current_density()
     assert data['layer_density'] == pytest.approx(np.array([[data['density'][0], 0]]))
+
+
+def test_table_of_far_images():
+    # The table must give the same as adding up all images at each point
+    soil = library.Soil(100, 2000, 3.14)
+    x = np.linspace(-100, 100, 2001)
+    for depth in (.3, 2, 6):
+        element = library.DiscreteElementLine([0, 0, -depth], 100, .025, [.25, 0, 0], .0125)
+        for z in (0, -1, -5):
+            points = np.column_stack((x, 0*x, 0*x + z))
+            table = element.potential(points, soil)
+            # One point at a time does not use a table
+            single = [element.potential(point, soil) for point in points[::50]]
+            assert table[::50] == pytest.approx(single, abs=2e-5*np.max(table))
+        points = np.column_stack((x, 0*x, 0*x))
+        single = [element.surface_potential(point[np.newaxis], soil)[0] for point in points[::50]]
+        table = element.surface_potential(points, soil)
+        assert table[::50] == pytest.approx(single, abs=2e-5*np.max(table))

@@ -1362,19 +1362,68 @@ class DiscreteElement:
             total += weight[i]*self.pot_coeff(moved, mirror[i])
             
         # Images far from the points: the shape does not matter, so use the
-        # potential of a point source, rho/(4*pi*D). D is a table with one row 
-        # for each image and one column for each point. Taking 50 images at a
-        # time keeps the table small.
-        far = np.flatnonzero(is_far)
-        if len(far) > 0:
-            # Square of the horizontal distance, which is the same for all images
-            r2 = np.sum((points[:, :2] - self.loc[:2])**2, axis=1)
-        for start in range(0, len(far), 50):
-            group = far[start:start+50]
-            height = points[:, 2] - z_image[group][:, np.newaxis]
-            D = np.sqrt(r2 + height**2)
-            total += self.rho/(4*pi)*(weight[group] @ (1/D))
+        # potential of a point source
+        if np.any(is_far):
+            total += self._add_far_images(points, weight[is_far], z_image[is_far])
         return total
+        
+    def _add_far_images(self, points, weight, z_image):
+        """ Add up the potentials of images which are taken as points
+        
+            For points at one depth, the potential depends only on the horizontal
+            distance r from the element. So the images are added up for a table of
+            distances, and the values for the points are read from the table. This
+            is much faster if there are many images and many points.
+            
+            points: Coordinates of the points (n x 3)
+            weight, z_image: See _place_images()
+            Returns: Array with the potential at each point
+        """
+        def add_images(r, z):
+            """ Potential rho/(4*pi*D) of all images at distances r and depth z """
+            total = np.zeros(len(r))
+            # D has one row for each image and one column for each point. Taking 
+            # 50 images at a time keeps it small.
+            for start in range(0, len(weight), 50):
+                height = z - z_image[start:start+50][:, np.newaxis]
+                D = np.sqrt(r**2 + height**2)
+                total += self.rho/(4*pi)*(weight[start:start+50] @ (1/D))
+            return total
+            
+        r = np.sqrt(np.sum((points[:, :2] - self.loc[:2])**2, axis=1))
+        z = points[:, 2]
+        # With a few images, a table takes longer than adding them up
+        if len(weight) <= 3:
+            return add_images(r, z)
+        
+        coeff = np.zeros(len(points))
+        remaining = np.ones(len(points), dtype=bool)
+        depths, counts = np.unique(z, return_counts=True)
+        for depth, count in zip(depths, counts):
+            # Step 1: Number of distances in the table. The potential changes fast
+            # close to the element and slowly far from it, so the distances are
+            # r = d*sinh(u), with equal steps of u. d is the height to the nearest
+            # image. The error for each image is less than step**2/8 of its 
+            # highest potential, which is 0.00125 % for a step of 0.01. 
+            step = 0.01
+            d = np.min(np.abs(depth - z_image))
+            if count*step <= np.arcsinh(np.max(r)/d):
+                continue  # Fewer points than distances, so a table takes longer
+            
+            # Step 2: Add up the images for the table
+            selected = z == depth
+            u = np.arange(0, np.arcsinh(np.max(r[selected])/d) + step, step)
+            r_table = d*np.sinh(u)
+            
+            # Step 3: Read the values for the points from the table
+            coeff[selected] = np.interp(r[selected], r_table, 
+                                        add_images(r_table, depth))
+            remaining &= ~selected
+            
+        # Points at the other depths, such as the elements along a rod
+        if np.any(remaining):
+            coeff[remaining] = add_images(r[remaining], z[remaining])
+        return coeff
 
     
 class DiscreteElementCylindrical(DiscreteElement):
