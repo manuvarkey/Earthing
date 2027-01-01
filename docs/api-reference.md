@@ -308,17 +308,17 @@ Fault-current calculation (IEC 60909).
 
 Maximum electrode current density.
 
-- `rho` (`float`): soil resistivity, ohm-m.
+- `rho` (`float`): resistivity of the material at the surface which is checked, ohm-m. This is the soil, or the backfill or concrete at the metal inside it.
 - `t` (`float`): loading time, s.
 - `method` (`str`, optional):
   - `'S34'` (default): ENA EREC S34 Formula C2, 10³·√(57.7/(ρt)), as used for ENA TS 41-24 Table 8.
   - `'IS3043'`: IS 3043:2018 clause 15.3, 7.57×10³/√(ρt), 0.34 % lower.
-  - `'IEEE142'`: IEEE Std 142-2007 Eq. 4.2, I = 1140·d/√(ρt) A per metre of rod (d in mm, ρ in Ω·cm), divided by the rod surface area per metre: 3.63×10⁴/√(ρt) with ρ in Ω·m. It is a limit against "smoking" rods and allows about 4.8 times the S34 current density. IEEE 80 has no formula, only a conservative 200 A/m² for 1 s (clause 12.3).
+  - `'IEEE142'`: IEEE Std 142-2007 Eq. 4.2, I = 1140·d/√(ρt) A per metre of rod (d in mm, ρ in Ω·cm), divided by the rod surface area per metre: 3.63×10⁴/√(ρt) with ρ in Ω·m. It is a limit against "smoking" rods and allows about 4.8 times the S34 current density. Do not use it for concrete: it allows more than Table 4-7 of the same standard, which is for reinforcing bars in concrete. IEEE 80 has no formula, only a conservative 200 A/m² for 1 s (clause 12.3).
 - Returns: current density, A/m² (`float`).
 
 ### `max_current_concrete(rho, R, conductivity=None, temp_rise=None)`
 
-Highest short-time current of an electrode in concrete, IEEE Std 80-2000 clause 14.6. A higher current can turn the moisture in the concrete into steam and split it.
+Highest current of an electrode in concrete, IEEE Std 80-2000 clause 14.6. A higher current can turn the moisture in the concrete into steam and split it. IEEE 80 calls it a short-time current, but it is 1.4 times the current that can flow for an unlimited time. So it is very strict for a fault which is cleared within seconds. For such a fault, compare `metal_density` of `Network.current_density()` with `max_current_density()` for the resistivity of the concrete.
 
 - `rho` (`float`): soil resistivity, ohm-m.
 - `R` (`float`): resistance of this electrode alone, with its concrete, ohms. See `resistance_rod_backfill`, or use a `Network` with only this electrode.

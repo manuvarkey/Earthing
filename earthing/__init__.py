@@ -791,7 +791,8 @@ def fault_current(Un, c, Z):
 def max_current_density(rho, t, method='S34'):
     """ Electrode maximum current density
 
-        rho: resistivity (ohm-m)
+        rho: resistivity (ohm-m) of the material at the surface: the soil, or the
+             backfill or concrete at the metal inside it
         t: Loading time (s)
         method: 'S34'     - ENA EREC S34 Formula C2, 1e3 sqrt(57.7/(rho t)),
                             as used for ENA TS 41-24 Table 8 (default)
@@ -816,7 +817,7 @@ def max_current_density(rho, t, method='S34'):
     raise ValueError("method must be 'IEEE142', 'S34' or 'IS3043'")
 
 def max_current_concrete(rho, R, conductivity=None, temp_rise=None):
-    """ Highest short time current of an electrode in concrete
+    """ Highest current of an electrode in concrete, for a long duration
     
         A higher current can turn the moisture in the concrete into steam and
         split it. IEEE 80-2000 clause 14.6 gives two ways to find the current:
@@ -831,8 +832,12 @@ def max_current_concrete(rho, R, conductivity=None, temp_rise=None):
         The two do not agree. For usual soils Eq. (57) gives a half or less of
         the current of Figure 26, so it is the safer one. 
         
-        The time of the fault is not part of either. IEEE 80 calls a margin of
-        20 to 25 % below this current reasonable.
+        The time of the fault is not part of either. IEEE 80 calls it a short
+        time current, but it is 1.4 times the current that can flow for an
+        unlimited time. So it is very strict for a fault which is cleared within
+        seconds. For such a fault use max_current_density() at the metal, with the 
+        resistivity of the concrete.
+        IEEE 80 calls a margin of 20 to 25 % below this current reasonable.
     
         rho: resistivity of the soil (ohm-m)
         R: resistance of this electrode alone, with its concrete (ohm)

@@ -342,20 +342,45 @@ If only a very short end of a rod is in the better layer, its density is very hi
 
 With backfill, `density` is the value where the soil starts. `metal_density` is the value at the metal inside it.
 
-### Check an electrode in concrete
+### Check backfill and concrete
 
-A very high current can turn the moisture in the concrete into steam and split it. `max_current_concrete()` gives the highest current by IEEE 80. It needs the resistance of the electrode alone:
+With backfill, check the current density at two places. This follows ENA TS 41-24 clause 5.5.2:
+
+- at the metal (`metal_density`), with the limit for the resistivity of the backfill
+- where the soil starts (`density`), with the limit for the resistivity of the soil
+
+```python
+from earthing import Network, max_current_density
+
+# Rod of 3 m x 16 mm in concrete of 150 mm diameter. The fault lasts 0.5 s.
+network = Network(rho=100.0, Ig=50.0)
+network.add_rod((0.0, 0.0, -0.5), 0.008, 3.0, id="rod",
+                backfill_rho=90.0, backfill_radius=0.075)
+network.generate_model()
+network.solve_model()
+
+result = network.current_density()
+for place, density, rho in (("metal", result["metal_density"][0], 90.0),
+                            ("soil", result["density"][0], 100.0)):
+    limit = max_current_density(rho=rho, t=0.5, method="IS3043")
+    print(place, round(density), "of", round(limit), "A/m2")
+```
+
+The metal often decides, as its surface is much smaller. 
+
+In concrete, a very high current can turn the moisture into steam and split the concrete. IEEE 142-2007 Table 4-7 gives the current of reinforcing bars to avoid this. For concrete of 30 ohm-m, the limits of ENA EREC S34 and IS 3043 are about half of this table, so the check above is on the safe side. Do not use the method `'IEEE142'` for concrete. It is for rods in soil, and allows more than the table.
+
+`max_current_concrete()` gives the highest current by IEEE 80 clause 14.6. It does not depend on the duration of the fault, as it comes from the current that can flow for an unlimited time. It is very strict for a fault which is cleared within seconds. Use it for a current which flows for a long time:
 
 ```python
 from earthing import max_current_concrete, resistance_rod_backfill
 
-# Rod of 3 m x 20 mm in concrete of 150 mm diameter.
-R = resistance_rod_backfill(rho=100.0, backfill_rho=90.0, L=3.0, d=0.02, backfill_d=0.15)
+R = resistance_rod_backfill(rho=100.0, backfill_rho=90.0, L=3.0, d=0.016, backfill_d=0.15)
 print(max_current_concrete(rho=100.0, R=R))  # From Figure 26
 print(max_current_concrete(rho=100.0, R=R, conductivity=1.0, temp_rise=60.0))  # Eq. (57)
 ```
 
-Compare it with the current of the rod from `current_density()`. The two results differ a lot; the [API reference](api-reference.md) explains why. Treat the check as a guide.
+The two results differ a lot; the [API reference](api-reference.md) explains why.
 
 ### Round conductors
 
