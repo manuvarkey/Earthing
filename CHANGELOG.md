@@ -4,7 +4,7 @@ The full notes of each version are on the [releases page](https://github.com/man
 
 ## 3.3.0
 
-In soil with two layers, results can change by a few thousandths of a percent. Results in uniform soil do not change.
+In soil with two layers, results can change by less than 0.01 %. Results in uniform soil do not change.
 
 - Faster calculation in soil with two layers. Maps of the surface, touch and step voltage are up to 10 times faster, and large networks are solved up to 3 times faster.
 - `step_voltages()`: step voltages from a map of the potential which is known already.

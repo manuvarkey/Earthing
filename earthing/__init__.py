@@ -1434,59 +1434,66 @@ class DiscreteElement:
     def _add_far_images(self, points, weight, z_image):
         """ Add up the potentials of images which are taken as points
         
-            For points at one depth, the potential depends only on the horizontal
-            distance r from the element. So the images are added up for a table of
-            distances, and the values for the points are read from the table. This
-            is much faster if there are many images and many points.
+            An image at distance D gives the potential rho/(4*pi*D). All images
+            are straight above or below the element. So for points at the same
+            depth, the sum depends only on the horizontal distance r from the 
+            element. It is enough to calculate the sum for a table of some hundred 
+            distances, and to read the value for each point from this table. With
+            many images and thousands of points this is much faster.
             
             points: Coordinates of the points (n x 3)
             weight, z_image: See _place_images()
             Returns: Array with the potential at each point
         """
-        def add_images(r, z):
-            """ Potential rho/(4*pi*D) of all images at distances r and depth z """
-            total = np.zeros(len(r))
-            # D has one row for each image and one column for each point. Taking 
-            # 50 images at a time keeps it small.
-            for start in range(0, len(weight), 50):
-                height = z - z_image[start:start+50][:, np.newaxis]
-                D = np.sqrt(r**2 + height**2)
-                total += self.rho/(4*pi)*(weight[start:start+50] @ (1/D))
-            return total
+        def sum_images(r, z):
+            """ Sum of all images at the distances r and the depths z """
+            # height and D have one row for each image and one column for each
+            # distance
+            height = z - z_image[:, np.newaxis]
+            D = np.sqrt(r**2 + height**2)
+            return self.rho/(4*pi)*(weight @ (1/D))
             
         r = np.sqrt(np.sum((points[:, :2] - self.loc[:2])**2, axis=1))
         z = points[:, 2]
-        # With a few images, a table takes longer than adding them up
+        # A few images are added up faster than a table can be read. Uniform soil
+        # has one or two.
         if len(weight) <= 3:
-            return add_images(r, z)
+            return sum_images(r, z)
         
         coeff = np.zeros(len(points))
-        remaining = np.ones(len(points), dtype=bool)
+        no_table = np.ones(len(points), dtype=bool)  # Points still to be done
+        # Each depth needs its own table. depths has exact copies of the values in
+        # z, so they can be compared with ==. 
         depths, counts = np.unique(z, return_counts=True)
         for depth, count in zip(depths, counts):
-            # Step 1: Number of distances in the table. The potential changes fast
-            # close to the element and slowly far from it, so the distances are
-            # r = d*sinh(u), with equal steps of u. d is the height to the nearest
-            # image. The error for each image is less than step**2/8 of its 
-            # highest potential, which is 0.00125 % for a step of 0.01. 
-            step = 0.01
-            d = np.min(np.abs(depth - z_image))
-            if count*step <= np.arcsinh(np.max(r)/d):
-                continue  # Fewer points than distances, so a table takes longer
-            
-            # Step 2: Add up the images for the table
             selected = z == depth
-            u = np.arange(0, np.arcsinh(np.max(r[selected])/d) + step, step)
-            r_table = d*np.sinh(u)
+            
+            # Step 1: Find how many distances the table needs. The potential
+            # changes fast near the element and slowly far from it. So the first
+            # gap is 1 % of d, the height to the nearest image, and each gap is
+            # 1 % larger than the one before:
+            #
+            #     r = d*(1.01**k - 1),  k = 0, 1, 2 ... n
+            #
+            # Reading between two distances then gives an error below 0.0015 % of
+            # the highest potential of the image, for any depth and distance.
+            d = np.min(np.abs(depth - z_image))
+            n = int(np.ceil(np.log(np.max(r[selected])/d + 1)/np.log(1.01)))
+            if count <= n:
+                continue  # Fewer points than distances: a table takes longer
+            
+            # Step 2: Calculate the table
+            r_table = d*(1.01**np.arange(n+1) - 1)
+            V_table = sum_images(r_table, depth)
             
             # Step 3: Read the values for the points from the table
-            coeff[selected] = np.interp(r[selected], r_table, 
-                                        add_images(r_table, depth))
-            remaining &= ~selected
+            coeff[selected] = np.interp(r[selected], r_table, V_table)
+            no_table[selected] = False
             
-        # Points at the other depths, such as the elements along a rod
-        if np.any(remaining):
-            coeff[remaining] = add_images(r[remaining], z[remaining])
+        # Step 4: Add up the images for the other points, such as the elements
+        # along a rod. Each of these is at a different depth.
+        if np.any(no_table):
+            coeff[no_table] = sum_images(r[no_table], z[no_table])
         return coeff
 
     
